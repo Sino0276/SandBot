@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import { Vector3, type Matrix4 } from 'three'
+import type { BallRays } from '../../../shared/sim/ballRays'
 import {
   bodyShape,
   EDIT_OVERLAP_TOLERANCE,
@@ -22,7 +23,7 @@ import {
   type PreloadFace
 } from '../../../shared/sim/elements/spawn'
 import type { FieldSpec } from '../../../shared/sim/seasons/fieldSpec'
-import { resolveSeason } from '../../../shared/sim/seasons/seasons'
+import { isSeasonId, resolveSeason } from '../../../shared/sim/seasons/seasons'
 import type { Frame3 } from '../../../shared/sim/sensorFrame'
 import {
   ELEMENT_GROUPS,
@@ -30,12 +31,15 @@ import {
   parseWorldSpec,
   type Pose2,
   type SimElementGroup,
+  type SimElementKind,
   type SimPreloadSpec,
   type Vec3,
   type WorldSpec
 } from '../../../shared/sim/worldSpec'
+import { sensorDisplayOverride } from '../editor/scene/sensorGizmoModel'
+import type { JointPreviewState } from '../editor/joint/jointPreviewStore'
 import { MAX_PRELOAD_EXTENT, preloadEnabled, robotPreloadIds } from '../scene/preload'
-import type { SceneObjects } from '../scene/model'
+import { worldMatrix, type SceneObjects } from '../scene/model'
 import { robotObjectMatrix } from '../scene/robotMeshIndex'
 import { wrapAngle } from '../scene/wheel'
 import { plain } from './plain'
@@ -447,6 +451,143 @@ export function runElementsOf(spec: WorldSpec | null): PlayRunElements | null {
     spec.field.hiveTipped
   )
   return { kinds: spawns.map((s) => s.kind), spawns }
+}
+
+// ---- 편집 자세의 공(6c, spec-6c §3) ----
+//
+// 편집 중 씬 뷰가 그리는 공(editor/scene/elementsViewModel.ts)과 센서·웹캠이 보는 공 층(ballLayerFor)은 이 한 함수(editBalls)에서
+// 나온다(그래서 그린 공과 인스펙터·기즈모·INIT 값이 어긋나지 않는다). 위치는 시뮬레이터가 첫 틱(t = 0)에 만드는 자리와 같은
+// 공유 elementSpawns로 만든다: 시즌 배치(시작 HIVE 상태로 고른 것)와 로봇 프리로드(팀 Preload Slot, 없으면 자동 자리, 슬롯 순서).
+// 섀시 자리(몸체 −1)는 시뮬레이터와 같은 입력(slot.position)이라 비트 단위로 같고, 관절 몸체 자리는 편집 자세(q = 0)의 로봇 좌표
+// 점(slot.inRobot)을 로봇 좌표 몸체로 넣어 시뮬레이터의 몸체 틀 왕복과 1e-12 안에서 같다. 관절 미리보기 슬라이더가 그 로봇의
+// 관절을 움직이고 있으면 그 관절 하위의 팀 자리는 표시 자세로 옮긴다(Preload Slot 기즈모와 같은 sensorDisplayOverride).
+
+// 편집 자세의 공 하나: 필드 좌표 중심(m). auto는 자동 프리로드 자리(씬 뷰에서 반투명 미리보기, 센서에는 보인다)
+export type EditBall = { kind: SimElementKind; position: Vec3; auto: boolean }
+
+const NO_PREVIEW: JointPreviewState = { values: {} }
+const NO_RUN = { run: null, simPose: null } as const
+// 시즌 배치만 놓을 때의 로봇 자세·몸체 틀(배치는 로봇과 관계없고 프리로드가 없어 쓰지 않는다)
+const ZERO_START: Pose2 = { x: 0, y: 0, yaw: 0 }
+const NO_BODIES = restBodyFrames([])
+const hiveKey = (hiveTipped: readonly [boolean, boolean]): string =>
+  `${hiveTipped[0]}|${hiveTipped[1]}`
+
+// 시즌 배치 공은 (시즌 판, HIVE 시작 상태)마다 한 번(로봇·씬과 관계없다). 시즌 판은 얼린 모듈 상수이거나 시험의 얕은 복사라
+// 객체 자체를 열쇠로 쓴다(같은 이름의 다른 값을 섞지 않는다)
+const layoutMemo = new WeakMap<FieldSpec, Map<string, readonly EditBall[]>>()
+
+function layoutBalls(
+  field: FieldSpec,
+  hiveTipped: readonly [boolean, boolean]
+): readonly EditBall[] {
+  let byHive = layoutMemo.get(field)
+  if (!byHive) layoutMemo.set(field, (byHive = new Map()))
+  const key = hiveKey(hiveTipped)
+  let balls = byHive.get(key)
+  if (!balls) {
+    balls = elementSpawns(
+      field,
+      { groups: [...RUN_ELEMENT_GROUPS], preloads: [] },
+      ZERO_START,
+      NO_BODIES,
+      hiveTipped
+    ).map((s) => ({ kind: s.kind, position: s.position, auto: false }))
+    byHive.set(key, balls)
+  }
+  return balls
+}
+
+// 로봇의 프리로드 공(슬롯 순서). 로봇이 아니면 []
+function preloadBalls(
+  objects: SceneObjects,
+  robotId: string,
+  field: FieldSpec,
+  hiveTipped: readonly [boolean, boolean],
+  jointPreview: JointPreviewState
+): EditBall[] {
+  const start = robotStartPose(objects, robotId)
+  if (!start) return []
+  const slots = robotPreloads(objects, robotId, field).slots
+  if (slots.length === 0) return []
+  const spawns = elementSpawns(
+    field,
+    {
+      groups: [],
+      preloads: slots.map((slot) => ({
+        kind: 'pollen',
+        body: -1,
+        position: slot.body < 0 ? slot.position : slot.inRobot
+      }))
+    },
+    start,
+    NO_BODIES,
+    hiveTipped
+  )
+  const override = sensorDisplayOverride(objects, robotId, NO_RUN, jointPreview)
+  return slots.map((slot, i): EditBall => {
+    if (override && slot.objectId !== null && slot.body >= 0) {
+      const c = objects[slot.objectId].preload!.center
+      const p = new Vector3(c[0], c[1], c[2]).applyMatrix4(
+        worldMatrix(objects, slot.objectId, override)
+      )
+      return { kind: 'pollen', position: { x: p.x, y: p.y, z: p.z }, auto: false }
+    }
+    return { kind: spawns[i].kind, position: spawns[i].position, auto: slot.objectId === null }
+  })
+}
+
+// 편집 자세의 공 목록: 시즌 시작 배치(생기는 묶음, HIVE CELL 공은 시작 HIVE 상태로 고른다) → robotId의 프리로드. 시즌에 경기
+// 요소가 없으면 []. robotId가 null이면 배치만. 시뮬레이터의 공 번호와 같은 순서다
+export function editBalls(
+  objects: SceneObjects,
+  robotId: string | null,
+  field: FieldSpec,
+  hiveTipped: readonly [boolean, boolean],
+  jointPreview: JointPreviewState = NO_PREVIEW
+): EditBall[] {
+  if (!field.elements) return []
+  const balls = [...layoutBalls(field, hiveTipped)]
+  if (robotId !== null)
+    balls.push(...preloadBalls(objects, robotId, field, hiveTipped, jointPreview))
+  return balls
+}
+
+// ballLayerFor의 설정: 시즌 이름(모르는 시즌은 공 없음), HIVE 시작 상태, 개인 실행 설정 gameElements(PlayRunField와 같은 꼴이라
+// run.field를 그대로 넘길 수 있다: gameElements가 true가 아니면 없음)
+export type BallLayerOptions = {
+  season: string
+  hiveTipped: readonly [boolean, boolean]
+  gameElements?: boolean
+}
+
+// 센서·웹캠이 보는 공 층(6c, spec-6c §3): robotId의 편집 자세에서 시뮬레이터가 첫 틱에 만들 공(시작 배치 + 그 로봇의 팀
+// Preload Slot, 없으면 자동 프리로드)을 광선 도구가 읽는 꼴(shared BallRays)로 만든다. 인스펙터 편집 자세 값 줄·씬 뷰 기즈모·
+// INIT 자기 가림 reach가 같은 층을 써서 첫 틱 입력과 같은 값을 낸다. flags는 모두 0(보임). 개인 설정 gameElements가 꺼졌거나,
+// 시즌이 없거나 경기 요소가 없거나, robotId가 로봇이 아니거나, 공이 하나도 없으면 null이다(공 없는 세계와 같은 계산).
+// jointPreview: 관절 미리보기 값(기즈모가 그린 자세, 인스펙터는 넘기지 않는다)
+export function ballLayerFor(
+  objects: SceneObjects,
+  robotId: string,
+  options: BallLayerOptions,
+  jointPreview?: JointPreviewState
+): BallRays | null {
+  if (options.gameElements !== true || !isSeasonId(options.season)) return null
+  const field = resolveSeason(options.season)
+  if (!field.elements || !robotStartPose(objects, robotId)) return null
+  const balls = editBalls(objects, robotId, field, options.hiveTipped, jointPreview)
+  if (balls.length === 0) return null
+  const centers = new Float64Array(3 * balls.length)
+  const radii = new Float64Array(balls.length)
+  const kinds: SimElementKind[] = []
+  balls.forEach((ball, i) => {
+    centers[3 * i] = ball.position.x
+    centers[3 * i + 1] = ball.position.y
+    centers[3 * i + 2] = ball.position.z
+    radii[i] = resolveElementType(field, ball.kind)?.radius ?? 0
+    kinds.push(ball.kind)
+  })
+  return { count: balls.length, centers, radii, kinds, flags: new Uint8Array(balls.length) }
 }
 
 // 겹침 결과 → Console 경고 키(카드 문구는 preload.<결과>: PreloadCard)
