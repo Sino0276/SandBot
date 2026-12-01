@@ -472,3 +472,64 @@ describe('collisionOverlap 본문', () => {
     expect(JSON.stringify(entry)).not.toContain('바닥')
   })
 })
+
+// 6c: 센서·웹캠이 t = 0에 공을 본다는 INIT 안내(info 수준)와 영상 없음 문구
+describe('공을 보는 센서·웹캠 Console 줄(6c)', () => {
+  const line = (
+    key: ConsoleNoticeKey,
+    params: Record<string, string | number>,
+    translate: TFunction
+  ): string => entrySummary(consoleEntry({ type: 'notice', key, params }, null, 'info'), translate)
+
+  it('worldSensorSeesBall: 센서 이름과 공 이름, 자리 표시 없이 한 줄(ko·en)', () => {
+    for (const [translate, ball] of [
+      [t, '빨강 NECTAR'],
+      [tEn, 'Red NECTAR']
+    ] as const) {
+      const text = line('worldSensorSeesBall', { name: 'frontDist', ball }, translate)
+      expect(text).toContain('frontDist')
+      expect(text).toContain(ball)
+      expect(text).toContain('t = 0')
+      expect(text).toContain('Preload Slot')
+      expect(text).not.toMatch(/\{\{|console\.notices/)
+    }
+  })
+
+  it('worldCameraSeesBall: 웹캠 이름과 가려진 태그 id(ko·en)', () => {
+    for (const translate of [t, tEn]) {
+      const text = line('worldCameraSeesBall', { name: 'Webcam 1', tags: '34·35' }, translate)
+      expect(text).toContain('Webcam 1')
+      expect(text).toContain('34·35')
+      expect(text).toContain('t = 0')
+      expect(text).not.toMatch(/\{\{|console\.notices/)
+    }
+  })
+
+  it('안내는 info 수준이라 경고 토글로 숨지 않고 정보 개수에 든다', () => {
+    const entries = [
+      consoleEntry(
+        { type: 'notice', key: 'worldSensorSeesBall', params: { name: 'a', ball: 'POLLEN' } },
+        null,
+        'info'
+      ),
+      consoleEntry(
+        { type: 'notice', key: 'worldCameraSeesBall', params: { name: 'b', tags: '34' } },
+        null,
+        'info'
+      )
+    ]
+    expect(consoleCounts(entries)).toEqual({ info: 2, warning: 0, error: 0 })
+    expect(visibleEntries(entries, { ...ALL, warning: false }, '', t)).toHaveLength(2)
+  })
+
+  it('영상이 필요한 처리기(ColorBlob·PredominantColor·Limelight)는 시뮬레이터에 카메라 영상이 없어서라고 말한다', () => {
+    const ko = line('sim.visionProcessorUnsupported', { processor: 'ColorBlob' }, t)
+    const en = line('sim.visionProcessorUnsupported', { processor: 'ColorBlob' }, tEn)
+    expect(ko).toContain('카메라 영상이 없')
+    expect(ko).toContain('ColorBlob')
+    expect(ko).toContain('AprilTag')
+    expect(en).toContain('no camera images')
+    expect(en).toContain('ColorBlob')
+    expect(en).toContain('AprilTag')
+  })
+})

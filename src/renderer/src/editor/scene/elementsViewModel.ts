@@ -1,4 +1,3 @@
-import { Vector3 } from 'three'
 import { resolveElementType } from '../../../../shared/sim/elements/elementData'
 import {
   ELEMENT_FLAG_OUT,
@@ -6,15 +5,13 @@ import {
   elementFlags,
   GAME_POSE_STRIDE
 } from '../../../../shared/sim/elements/gameState'
-import { elementSpawns, restBodyFrames } from '../../../../shared/sim/elements/spawn'
 import type { FieldSpec } from '../../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
 import { ELEMENT_KINDS, type SimElementKind } from '../../../../shared/sim/worldSpec'
 import type { GhostGame, PlayRunElements, SimGameState } from '../../play/playStore'
-import { RUN_ELEMENT_GROUPS, robotPreloads, robotStartPose } from '../../play/worldElements'
-import { worldMatrix, type SceneObjects } from '../../scene/model'
+import { editBalls } from '../../play/worldElements'
+import type { SceneObjects } from '../../scene/model'
 import type { JointPreviewState } from '../joint/jointPreviewStore'
-import { sensorDisplayOverride } from './sensorGizmoModel'
 
 // 씬 뷰 경기 요소(6a, spec-6a §5)의 순수 모델: 그릴 공 목록(종류, 필드 좌표 중심, 단위 사원수). ElementsView가 층마다 종류별
 // InstancedMesh에 쓴다. 층:
@@ -55,56 +52,27 @@ export function ballLook(
 }
 
 const IDENTITY: [number, number, number, number] = [1, 0, 0, 0]
-const NO_PREVIEW: JointPreviewState = { values: {} }
-// 시즌 배치만 놓을 때의 몸체 틀(프리로드가 없어 쓰지 않는다)
-const NO_BODIES = restBodyFrames([])
-// 편집 중에는 실행 자세가 없다(실행이 필드를 잠그면 ElementsView는 실행의 공을 그린다)
-const NO_RUN = { run: null, simPose: null } as const
 
 // 편집 중 공: 시즌 시작 배치(실행에 생기는 묶음, HIVE CELL 공은 시작 HIVE 상태 hiveTipped [빨강, 파랑]으로 고르고 놓는다)와
-// 대상 로봇 프리로드(팀 자리는 그 오브젝트의 표시 자세: 관절 미리보기 슬라이더를 따른다(Preload Slot 기즈모·Collider 기즈모와
-// 같은 sensorDisplayOverride, 6a 리뷰), 자동 자리는 로봇 시작 자세로 옮긴 필드 좌표). 시즌에 경기 요소가 없으면 빈 층
+// 대상 로봇 프리로드(팀 자리는 관절 미리보기 슬라이더를 따른다(Preload Slot 기즈모·Collider 기즈모와 같은 표시 자세, 6a 리뷰),
+// 자동 자리는 로봇 시작 자세로 옮긴 필드 좌표). 시즌에 경기 요소가 없으면 빈 층. 공의 자리는 센서·웹캠이 보는 공 층(6c
+// ballLayerFor)과 같은 함수(play/worldElements.ts editBalls)가 정한다: 그린 공과 센서가 보는 공이 어긋나지 않는다
 export function editElementLayers(
   objects: SceneObjects,
   targetRobotId: string | null,
   field: FieldSpec,
   hiveTipped: readonly [boolean, boolean],
-  jointPreview: JointPreviewState = NO_PREVIEW
+  jointPreview?: JointPreviewState
 ): Pick<ElementLayers, 'solid' | 'preview'> {
-  if (!field.elements) return { solid: [], preview: [] }
-  // 배치는 로봇 자세와 관계없다(프리로드 없이 시작 자세는 쓰지 않는다)
-  const solid: BallInstance[] = elementSpawns(
-    field,
-    { groups: [...RUN_ELEMENT_GROUPS], preloads: [] },
-    { x: 0, y: 0, yaw: 0 },
-    NO_BODIES,
-    hiveTipped
-  ).map((s) => ({
-    kind: s.kind,
-    position: [s.position.x, s.position.y, s.position.z],
-    orientation: IDENTITY
-  }))
+  const solid: BallInstance[] = []
   const preview: BallInstance[] = []
-  const start = targetRobotId === null ? null : robotStartPose(objects, targetRobotId)
-  if (targetRobotId !== null && start) {
-    const preloads = robotPreloads(objects, targetRobotId, field)
-    const override = sensorDisplayOverride(objects, targetRobotId, NO_RUN, jointPreview)
-    for (const slot of preloads.slots) {
-      if (slot.objectId !== null) {
-        const center = objects[slot.objectId].preload!.center
-        const p = new Vector3(...center).applyMatrix4(worldMatrix(objects, slot.objectId, override))
-        solid.push({ kind: 'pollen', position: [p.x, p.y, p.z], orientation: IDENTITY })
-      } else {
-        const c = Math.cos(start.yaw)
-        const s = Math.sin(start.yaw)
-        const r = slot.inRobot
-        preview.push({
-          kind: 'pollen',
-          position: [c * r.x - s * r.y + start.x, s * r.x + c * r.y + start.y, r.z],
-          orientation: IDENTITY
-        })
-      }
-    }
+  for (const ball of editBalls(objects, targetRobotId, field, hiveTipped, jointPreview)) {
+    const { x, y, z } = ball.position
+    ;(ball.auto ? preview : solid).push({
+      kind: ball.kind,
+      position: [x, y, z],
+      orientation: IDENTITY
+    })
   }
   return { solid, preview }
 }

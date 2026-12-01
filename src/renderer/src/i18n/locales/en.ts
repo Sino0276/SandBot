@@ -951,6 +951,9 @@ const en: Messages = {
         'The front of sensor {{name}} is below the floor, so it may not see the floor.',
       worldSensorSelfHit:
         '{{part}} on this robot blocks the beam of sensor {{name}}. The simulator does not see its own robot, so the values differ from the real robot.',
+      // 6c: what the sensor hits at the start of the run (t = 0) is a game-element ball (information)
+      worldSensorSeesBall:
+        'Sensor {{name}} sees a {{ball}} ball at the start of the run (t = 0). Start-layout and preload balls (the automatic preload in front of the robot when the team has no Preload Slot) are visible to sensors, so the first value is the distance or colour of that ball, not the wall or a structure. To hide it, turn game elements off or move the Preload Slot.',
       worldDuplicateSensor:
         'Sensor device name {{name}} is empty or used by another device, so the simulator does not use that sensor.',
       worldTooManyDistanceSensors:
@@ -972,6 +975,9 @@ const en: Messages = {
         'The lens (housing front) of webcam {{name}} is {{distance}} from its pivot. Check that it is not attached to a group larger than the webcam.',
       worldCameraSelfHit:
         "Your own robot's {{part}} blocks the view of webcam {{name}}. The simulator does not see your own robot, so the visible tags differ from the real robot.",
+      // 6c: game-element balls hide tags at the start of the run (t = 0) (information)
+      worldCameraSeesBall:
+        'At the start of the run (t = 0) a game-element ball hides tag(s) {{tags}} from webcam {{name}}. Start-layout and preload balls (the automatic preload in front of the robot when the team has no Preload Slot) hide tags like structures do. Turn game elements off or move the Preload Slot to see them.',
       worldWheelOnJoint:
         'Wheel {{name}} is on joint {{joint}}, but the simulator computes it as attached to the robot body (in the edit pose).',
       // Body collision (5, play/worldColliders.ts and playActions worldFor)
@@ -1083,7 +1089,7 @@ const en: Messages = {
         rrTuningSaved: 'Saved the Road Runner tuning result: {{file}}',
         // 비전(4d, spec-4d §1.14)
         visionProcessorUnsupported:
-          'The {{processor}} processor needs images, so it is not simulated (it receives no frames). Only the AprilTag processor works.',
+          'The simulator has no camera images, so the {{processor}} processor is not simulated (it receives no frames). Only the AprilTag processor works, because it is computed from the field geometry without images.',
         aprilTagNoFieldPose:
           'The SDK BIOBUZZ tag library has no field positions, so robotPose for {{cluster}} is relative to the CELL (the real robot does the same). For field poses, add clusters matching the HIVE state to a library without BIOBUZZ (getSampleTagLibrary, etc.) yourself. They cannot be added to the current game library, not even with setAllowOverwrite. The Field inspector shows the cluster poses.',
         // params.solver로 고른다(OPENCV_SQPNP → sqpnp, APRILTAG_BUILTIN → builtin)
@@ -1508,7 +1514,7 @@ const en: Messages = {
       colorDistance: 'getDistance {{distance}} (actual {{actual}}, {{surface}})',
       colorNothing:
         'Nothing in view: the axis hits no surface, so these are background values and getDistance is at its maximum.',
-      hint: "Computed in the edit pose (joints at 0) on the chosen season field with the same calculation as the simulator. Noise and the chip measurement period are not included. Values while running are in the Devices tab (raw chip values). Other robots and game elements are not seen. Sensors still see structures when field elements are hidden. In the 'none' season the walls are computed as rails and clear panels. getDistance differs from the actual distance depending on the surface reflectance (the REV fit is for white card).",
+      hint: "Computed in the edit pose (joints at 0) on the chosen season field with the same calculation as the simulator. Noise and the chip measurement period are not included. Values while running are in the Devices tab (raw chip values). When the personal game elements setting is on and the season has balls, the start-layout balls and the preload balls (Preload Slots, or the automatic preload if there is none) are seen, and the NECTAR in upward-facing CELLs follows the HIVE start state setting. Balls inside a FLOWER are hidden behind its box. Ball reflectances are assumed, not measured. Other robots and your own robot's body are not seen. Sensors still see structures and balls when field elements are hidden. In the 'none' season the walls are computed as rails and clear panels. getDistance differs from the actual distance depending on the surface reflectance (the REV fit is for white card).",
       surfaces: {
         floor: 'Floor tile',
         tape: '{{alliance}} {{name}}',
@@ -1567,7 +1573,7 @@ const en: Messages = {
         tooSmall: 'too small {{count}}',
         grazing: 'grazing {{count}}'
       },
-      hint: 'Tags visible in the edit pose with the VisionPortal defaults (640×480, decimation 3). BIOBUZZ tags are on the underside of the HIVE CELLs 0.9–1.3 m above the floor and face 60° down.',
+      hint: "Tags visible in the edit pose with the VisionPortal defaults (640×480, decimation 3). BIOBUZZ tags are on the underside of the HIVE CELLs 0.9–1.3 m above the floor and face 60° down. When the personal game elements setting is on and the season has balls, the start-layout balls and the preload balls (Preload Slots, or the automatic preload if there is none) hide tags (the NECTAR in upward-facing CELLs follows the HIVE start state setting). Balls inside a FLOWER do not hide tags. Other robots and your own robot's body do not hide tags.",
       // 줄 끝의 경고(여럿이면 이 순서)
       tails: {
         onRobot:

@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { withBalls, type BallRays } from '../../../../shared/sim/ballRays'
 import {
   PROXIMITY_A,
   PROXIMITY_C,
@@ -94,6 +95,9 @@ export type SensorReadingInput = {
   loading: boolean
   // 자기 가림(편집 자세 값의 거리 reach로). 없으면 보지 않는다(시험·로봇 밖)
   selfHit?: (mount: SensorMountInRobot, reachM: number) => SelfHit | null
+  // 광선이 보는 경기 요소 공 층(6c, play/worldElements.ts ballLayerFor로 그 센서의 로봇). 없거나 null이면 공 없는 필드(6c 전과
+  // 같은 계산)
+  balls?: BallRays | null
 }
 
 // 로봇 시작 자세(play/worldSpec.ts의 robot.start와 같게: 위치, 요는 wrapAngle)의 섀시 틀에 장착을 놓은 센서 자세
@@ -123,7 +127,7 @@ export function sensorReadingModel(input: SensorReadingInput): SensorReadingMode
     : null
   if (!robotId || !mount) return { kind: 'excluded', type, reason: 'outsideRobot' }
   const spec = resolveSeason(input.season)
-  const caster = raycasterFor(spec)
+  const caster = withBalls(raycasterFor(spec), spec, input.balls)
   const pose = sensorEditPose(objects, robotId, mount)
   const tails: SensorReadingTail[] = []
   const object = objects[objectId]

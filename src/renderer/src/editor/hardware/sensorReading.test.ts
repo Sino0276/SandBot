@@ -1,6 +1,8 @@
 import i18n from 'i18next'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withBalls, type BallRays } from '../../../../shared/sim/ballRays'
 import type { ColorReading } from '../../../../shared/sim/colorSensor'
+import { raycasterFor, type RayCaster } from '../../../../shared/sim/fieldRaycast'
 import type { RangeReading } from '../../../../shared/sim/rangeSensor'
 import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
 import { sensorSurfaceLabel } from '../../field/fieldLabels'
@@ -16,6 +18,13 @@ import {
   sensorReadingText,
   type SensorReadingModel
 } from './sensorReading'
+
+// 공 층 연결 시험(6c)은 withBalls를 가로챈다: 공의 기하(광선·구)는 shared 쪽 시험이 맡고, 여기서는 층이 센서 모델까지 배선되는지
+// (넘긴 층으로 withBalls를 부르고 그 캐스터로 읽는다)와 라벨·자기 가림 reach만 본다. 가로채지 않을 때는 실제 함수 그대로다.
+vi.mock('../../../../shared/sim/ballRays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../shared/sim/ballRays')>()
+  return { ...actual, withBalls: vi.fn(actual.withBalls) }
+})
 
 // 거리·컬러 센서 카드의 편집 자세 값 줄(spec-4c §1.9, C8). 광선 계산(A)은 이 갈래에서 스텁일 수 있어, 글자 시험은 읽기
 // 값을 직접 만든 모델로, 꼬리 시험은 장착·자세만 본다(값이 첫 틱과 같은지(C9)는 통합 뒤 시험).
@@ -128,6 +137,52 @@ describe('sensorSurfaceLabel', () => {
     } finally {
       await i18n.changeLanguage('ko')
     }
+  })
+})
+
+describe('공 이름과 도움말(6c)', () => {
+  it('맞은 면이 공이면 종류 이름(POLLEN·빨강·파랑 NECTAR), 영어도', async () => {
+    const ball = (element: 'pollen' | 'nectarRed' | 'nectarBlue'): string =>
+      sensorSurfaceLabel(BIOBUZZ, { kind: 'ball', index: 3, element }, t())
+    expect([ball('pollen'), ball('nectarRed'), ball('nectarBlue')]).toEqual([
+      'POLLEN',
+      '빨강 NECTAR',
+      '파랑 NECTAR'
+    ])
+    await i18n.changeLanguage('en')
+    try {
+      expect([ball('pollen'), ball('nectarRed'), ball('nectarBlue')]).toEqual([
+        'POLLEN',
+        'Red NECTAR',
+        'Blue NECTAR'
+      ])
+    } finally {
+      await i18n.changeLanguage('ko')
+    }
+  })
+
+  // spec-6c §3: 도움말이 공이 보인다고 말하고(시작 배치·프리로드, 개인 설정, 시즌), HIVE 시작 상태·FLOWER 상자·다른 로봇과 자기
+  // 몸체를 말한다. 예전 "게임 요소는 보지 않습니다" 문장은 없다
+  it('센서·웹캠 도움말은 공이 보이는 조건과 한계를 말한다(ko·en)', () => {
+    for (const hint of [ko.hardware.sensorReading.hint, ko.hardware.cameraReading.hint]) {
+      expect(hint).toContain('경기 요소')
+      expect(hint).toContain('프리로드')
+      expect(hint).toContain('HIVE 시작 상태')
+      expect(hint).toContain('FLOWER')
+      expect(hint).toContain('다른 로봇')
+      expect(hint).not.toContain('게임 요소는 보지 않습니다')
+    }
+    for (const hint of [en.hardware.sensorReading.hint, en.hardware.cameraReading.hint]) {
+      expect(hint).toContain('game elements')
+      expect(hint).toContain('preload')
+      expect(hint).toContain('HIVE start state')
+      expect(hint).toContain('FLOWER')
+      expect(hint).toContain('Other robots')
+      expect(hint).not.toContain('game elements are not seen')
+    }
+    // 인스펙터 줄의 사실 문장은 그대로
+    expect(ko.hardware.sensorReading.hint).toContain('실행 중 값은 장치 탭')
+    expect(en.hardware.sensorReading.hint).toContain('Devices tab')
   })
 })
 
@@ -424,5 +479,129 @@ describe('sensorReadingModel', () => {
         loading: false
       })
     ).toBeNull()
+  })
+})
+
+// ---- 공 층(6c) ----
+
+// 모든 광선이 같은 거리에서 POLLEN 공 3번에 맞는 가짜 캐스터
+function ballCaster(t: number): RayCaster {
+  return {
+    cast: () => ({
+      t,
+      cosIncidence: 1,
+      rgb: [0.65, 0.55, 0.08],
+      nir: 0.7,
+      surface: { kind: 'ball', index: 3, element: 'pollen' }
+    }),
+    blocked: () => false,
+    panelMirrors: () => []
+  }
+}
+
+const LAYER: BallRays = {
+  count: 1,
+  centers: new Float64Array([0.5, 0, 0.1]),
+  radii: new Float64Array([0.03555]),
+  kinds: ['pollen'],
+  flags: new Uint8Array(1)
+}
+
+describe('sensorReadingModel 공 층(6c)', () => {
+  beforeEach(() => {
+    vi.mocked(withBalls).mockClear()
+  })
+  const base = {
+    objectId: 'part',
+    season: 'biobuzz' as const,
+    bounds: box(0.01),
+    exclusion: null,
+    loading: false
+  }
+  const front = (): SceneObjects => scene(at(0, 0, 0), at(0.2, 0, 0.1))
+
+  it('층을 넘기면 그 층으로 withBalls를 불러 만든 캐스터로 거리를 읽고 맞은 면 이름이 공이다', () => {
+    const caster = ballCaster(0.12)
+    vi.mocked(withBalls).mockReturnValueOnce(caster)
+    const model = sensorReadingModel({
+      ...base,
+      objects: front(),
+      component: sensor('distanceSensor'),
+      balls: LAYER
+    })
+    if (model?.kind !== 'distance') throw new Error('distance model')
+    // 층·시즌·기본 캐스터를 그대로 넘긴다
+    expect(withBalls).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(withBalls).mock.calls[0]).toEqual([raycasterFor(BIOBUZZ), BIOBUZZ, LAYER])
+    expect(vi.mocked(withBalls).mock.calls[0][2]).toBe(LAYER)
+    expect(model.reading.surface).toEqual({ kind: 'ball', index: 3, element: 'pollen' })
+    expect(model.reading.distance).toBeCloseTo(0.12, 2)
+    const text = sensorReadingText(model, t(), 'mm', front())
+    expect(text.lines[0]).toContain('POLLEN')
+  })
+
+  it('컬러 센서도 같은 층으로 읽고(물체 있음: 근접이 배경 27보다 큼) 공 이름을 보인다', () => {
+    vi.mocked(withBalls).mockReturnValueOnce(ballCaster(0.012))
+    const objects = scene(at(0, 0, 0), at(0.2, 0, 0.03))
+    const model = sensorReadingModel({
+      ...base,
+      objects,
+      component: sensor('colorSensor'),
+      balls: LAYER
+    })
+    if (model?.kind !== 'color') throw new Error('color model')
+    expect(vi.mocked(withBalls).mock.calls[0][2]).toBe(LAYER)
+    expect(model.reading.surface).toEqual({ kind: 'ball', index: 3, element: 'pollen' })
+    expect(model.reading.proximity).toBeGreaterThan(27)
+    expect(model.reading.distance).not.toBeNull()
+    expect(sensorReadingText(model, t(), 'mm', objects).lines[1]).toContain('POLLEN')
+  })
+
+  it('자기 가림 reach는 공이 보이는 값의 거리다(거리·컬러 모두)', () => {
+    for (const [type, at0] of [
+      ['distanceSensor', 0.12],
+      ['colorSensor', 0.012]
+    ] as const) {
+      vi.mocked(withBalls).mockReturnValueOnce(ballCaster(at0))
+      const reaches: number[] = []
+      sensorReadingModel({
+        ...base,
+        objects: scene(at(0, 0, 0), at(0.2, 0, type === 'colorSensor' ? 0.03 : 0.1)),
+        component: sensor(type),
+        balls: LAYER,
+        selfHit: (_mount, reach) => {
+          reaches.push(reach)
+          return null
+        }
+      })
+      expect(reaches).toHaveLength(1)
+      expect(reaches[0]).toBeCloseTo(at0, 2)
+    }
+  })
+
+  it('층이 없거나 null이면 공 없는 필드와 같은 값(withBalls는 같은 캐스터를 돌려준다)', () => {
+    const objects = front()
+    const component = sensor('distanceSensor')
+    const without = sensorReadingModel({ ...base, objects, component })
+    for (const balls of [undefined, null]) {
+      vi.mocked(withBalls).mockClear()
+      const model = sensorReadingModel({ ...base, objects, component, balls })
+      expect(model).toEqual(without)
+      expect(withBalls).toHaveBeenCalledTimes(1)
+      // 실제 함수가 기본 캐스터 그대로를 돌려준다(공 없는 세계와 같은 계산)
+      expect(vi.mocked(withBalls).mock.results[0].value).toBe(raycasterFor(BIOBUZZ))
+    }
+  })
+
+  it('빠진 센서·로봇 밖은 층을 쓰지 않는다', () => {
+    const model = sensorReadingModel({
+      ...base,
+      objects: front(),
+      component: sensor('distanceSensor'),
+      exclusion: 'duplicateName',
+      balls: LAYER
+    })
+    expect(model?.kind).toBe('excluded')
+    expect(withBalls).not.toHaveBeenCalled()
   })
 })

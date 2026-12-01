@@ -5,15 +5,30 @@ import { resolveElementType, SLOT_GAP } from '../../../shared/sim/elements/eleme
 import { placementActive } from '../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../shared/sim/seasons/seasons'
 import { PhysicsWorld } from '../../../shared/sim/world'
-import { MAX_PRELOADS, parseWorldSpec, type Vec3 as SimVec3 } from '../../../shared/sim/worldSpec'
+import {
+  MAX_PRELOADS,
+  parseWorldSpec,
+  type SimElementState,
+  type Vec3 as SimVec3
+} from '../../../shared/sim/worldSpec'
 import en from '../i18n/locales/en'
 import ko from '../i18n/locales/ko'
 import type { ColliderShapeLookup, ObjectHullPoints } from '../scene/meshHull'
 import { defaultJoint } from '../scene/joint'
 import type { SceneObject, SceneObjects, Vec3 } from '../scene/model'
 import type { PreloadSettings } from '../scene/preload'
+import type { JointPreviewState } from '../editor/joint/jointPreviewStore'
+import { editElementLayers } from '../editor/scene/elementsViewModel'
+import type { HiveState } from './playSettings'
 import type { PlayRunField } from './playStore'
-import { preloadOverlaps, robotPreloads, runElementsOf, withElements } from './worldElements'
+import {
+  ballLayerFor,
+  editBalls,
+  preloadOverlaps,
+  robotPreloads,
+  runElementsOf,
+  withElements
+} from './worldElements'
 import {
   buildWorldSpec,
   runFieldOf,
@@ -788,5 +803,192 @@ describe('preloadOverlaps: 결과 = 시뮬레이터(6a 리뷰 2)', () => {
     ])
     const [a, b] = balls
     expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) - 2 * r).toBeGreaterThan(-1e-3)
+  })
+})
+
+// 6c: 센서·웹캠이 보는 공 층(spec-6c §3). 인스펙터 편집 자세 값·기즈모·INIT 자기 가림 reach가 같은 층을 쓰므로, 층의 공은 시뮬레이터가
+// 첫 틱(t = 0)에 만드는 공과 같아야 한다: 섀시 자리는 비트 단위로, 관절 몸체 자리는 1e-9 안에서.
+describe('ballLayerFor (6c)', () => {
+  const doc = { season: 'biobuzz' }
+  const OPTIONS = { season: 'biobuzz', hiveTipped: [false, false] as const, gameElements: true }
+  const near = (a: number, b: number, tolerance = 1e-9): void => {
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(tolerance)
+  }
+
+  // INIT과 같은 조립(playActions.worldFor: 빌더 → 실행의 시즌 → 경기 요소) → JSON → 메인과 같은 검사 → PhysicsWorld 첫 틱의 공
+  function simBalls(
+    objects: SceneObjects,
+    hive: HiveState = { red: 'start', blue: 'start' }
+  ): SimElementState[] {
+    const field = runFieldOf(doc, hive, true)
+    const built = withElements(
+      withRunField(buildWorldSpec(objects, 'R', SETTINGS), doc, field, keyT),
+      objects,
+      'R',
+      field,
+      keyT
+    )
+    const parsed = parseWorldSpec(JSON.parse(JSON.stringify(built.spec)))
+    if (typeof parsed === 'string') throw new Error(parsed)
+    const world = new PhysicsWorld(parsed)
+    world.step(0, {})
+    return world.elementSnapshot()!
+  }
+
+  const chassisScene = (): SceneObjects => {
+    const { R, hopper, slotA, slotB } = hopperScene()
+    return { R, hopper, slotA, slotB }
+  }
+
+  it('섀시 Preload Slot의 공은 시뮬레이터 첫 틱의 공과 비트 단위로 같다(종류·반지름·번호 순서까지)', () => {
+    const objects = chassisScene()
+    const layer = ballLayerFor(objects, 'R', OPTIONS)!
+    const sim = simBalls(objects)
+    expect(layer.count).toBe(sim.length)
+    expect(layer.count).toBe(PRELOAD_AT + 2)
+    expect(layer.kinds).toEqual(sim.map((ball) => ball.kind))
+    sim.forEach((ball, i) => {
+      expect(layer.centers[3 * i]).toBe(ball.position.x)
+      expect(layer.centers[3 * i + 1]).toBe(ball.position.y)
+      expect(layer.centers[3 * i + 2]).toBe(ball.position.z)
+      expect(layer.radii[i]).toBe(resolveElementType(BIOBUZZ, ball.kind)!.radius)
+    })
+    // 보이는 공만: 층의 표식은 모두 0
+    expect([...layer.flags]).toEqual(new Array(layer.count).fill(0))
+    expect(layer.centers).toHaveLength(3 * layer.count)
+  })
+
+  it('관절 몸체의 Preload Slot은 1e-9 안(섀시 자리는 비트 단위)이다', () => {
+    const objects = hopperScene()
+    const layer = ballLayerFor(objects, 'R', OPTIONS)!
+    const sim = simBalls(objects)
+    expect(layer.count).toBe(PRELOAD_AT + 3)
+    sim.forEach((ball, i) => {
+      const exact = i < PRELOAD_AT + 2
+      for (const [k, value] of [ball.position.x, ball.position.y, ball.position.z].entries()) {
+        if (exact) expect(layer.centers[3 * i + k]).toBe(value)
+        else near(layer.centers[3 * i + k], value)
+      }
+    })
+  })
+
+  it('팀 Preload Slot이 없으면 자동 프리로드 넷도 센서에 보인다(시뮬레이터 첫 틱의 공과 같다)', () => {
+    const objects: SceneObjects = { R: hopperScene().R }
+    const layer = ballLayerFor(objects, 'R', OPTIONS)!
+    const sim = simBalls(objects)
+    expect(robotPreloads(objects, 'R', BIOBUZZ).source).toBe('auto')
+    expect(layer.count).toBe(PRELOAD_AT + MAX_PRELOADS)
+    expect(sim).toHaveLength(layer.count)
+    sim.forEach((ball, i) => {
+      expect(layer.centers[3 * i]).toBe(ball.position.x)
+      expect(layer.centers[3 * i + 1]).toBe(ball.position.y)
+      expect(layer.centers[3 * i + 2]).toBe(ball.position.z)
+    })
+    // 자동 자리는 POLLEN이다
+    expect(layer.kinds.slice(PRELOAD_AT)).toEqual(Array(MAX_PRELOADS).fill('pollen'))
+  })
+
+  it('HIVE 시작 상태는 위로 향한 CELL의 NECTAR만 바꾼다(GARDEN·FLOWER·프리로드는 그대로)', () => {
+    const objects = chassisScene()
+    const states: HiveState[] = [
+      { red: 'start', blue: 'start' },
+      { red: 'tipped', blue: 'start' },
+      { red: 'start', blue: 'tipped' },
+      { red: 'tipped', blue: 'tipped' }
+    ]
+    const layers = states.map((hive) =>
+      ballLayerFor(objects, 'R', {
+        ...OPTIONS,
+        hiveTipped: [hive.red === 'tipped', hive.blue === 'tipped']
+      })!
+    )
+    layers.forEach((layer, i) => {
+      const sim = simBalls(objects, states[i])
+      expect(layer.count, `hive ${i}`).toBe(sim.length)
+      sim.forEach((ball, k) => {
+        expect(layer.centers[3 * k], `hive ${i} ball ${k}`).toBe(ball.position.x)
+        expect(layer.centers[3 * k + 1]).toBe(ball.position.y)
+        expect(layer.centers[3 * k + 2]).toBe(ball.position.z)
+      })
+    })
+    // 시작 배치 가운데 GARDEN·FLOWER(앞 24)는 어느 상태에서나 같다
+    const garden = BIOBUZZ.elements!.layout.filter((p) => p.group !== 'hiveCell').length
+    const fixed = (layer: NonNullable<(typeof layers)[0]>): number[] => [
+      ...layer.centers.slice(0, 3 * garden)
+    ]
+    for (const layer of layers) expect(fixed(layer)).toEqual(fixed(layers[0]))
+    // 프리로드(뒤 둘)도 같다
+    for (const layer of layers) {
+      expect([...layer.centers.slice(3 * (layer.count - 2))]).toEqual([
+        ...layers[0].centers.slice(3 * (layers[0].count - 2))
+      ])
+    }
+    // 위로 향한 CELL이 바뀌므로 어느 상태에서는 CELL 공의 자리가 다르다
+    const cell = (layer: NonNullable<(typeof layers)[0]>): string =>
+      [...layer.centers.slice(3 * garden, 3 * (layer.count - 2))].join()
+    expect(new Set(layers.map(cell)).size).toBeGreaterThan(1)
+  })
+
+  it('끄거나 시즌에 공이 없거나 로봇이 아니면 null(공 없는 필드와 같은 계산)', () => {
+    const objects = chassisScene()
+    expect(ballLayerFor(objects, 'R', OPTIONS)).not.toBeNull()
+    expect(ballLayerFor(objects, 'R', { ...OPTIONS, gameElements: false })).toBeNull()
+    expect(ballLayerFor(objects, 'R', { ...OPTIONS, gameElements: undefined })).toBeNull()
+    expect(ballLayerFor(objects, 'R', { ...OPTIONS, season: 'none' })).toBeNull()
+    // 모르는 시즌 문자열은 'none'처럼 공이 없다
+    expect(ballLayerFor(objects, 'R', { ...OPTIONS, season: 'someFutureSeason' })).toBeNull()
+    // 로봇이 아닌 오브젝트·없는 id
+    expect(ballLayerFor(objects, 'hopper', OPTIONS)).toBeNull()
+    expect(ballLayerFor(objects, 'missing', OPTIONS)).toBeNull()
+  })
+
+  it('관절 미리보기는 그 관절 하위의 팀 자리 공만 옮긴다(섀시 자리는 비트 단위로 그대로)', () => {
+    const objects = hopperScene()
+    const rest = ballLayerFor(objects, 'R', OPTIONS)!
+    const lifted = ballLayerFor(objects, 'R', OPTIONS, { values: { lift: 0.1 } })!
+    const last = lifted.count - 1
+    // 리프트(직선 z) 하위의 마지막 자리만 0.1 m 올라간다
+    for (let i = 0; i < last; i++)
+      for (let k = 0; k < 3; k++) expect(lifted.centers[3 * i + k]).toBe(rest.centers[3 * i + k])
+    near(lifted.centers[3 * last], rest.centers[3 * last], 1e-12)
+    near(lifted.centers[3 * last + 1], rest.centers[3 * last + 1], 1e-12)
+    near(lifted.centers[3 * last + 2] - rest.centers[3 * last + 2], 0.1, 1e-12)
+    // 미리보기 값이 없거나 이 로봇의 관절이 아니면 미리보기가 없는 층과 같다
+    const previews: JointPreviewState[] = [{ values: {} }, { values: { elsewhere: 0.3 } }]
+    for (const preview of previews) {
+      const same = ballLayerFor(objects, 'R', OPTIONS, preview)!
+      expect([...same.centers]).toEqual([...rest.centers])
+    }
+  })
+
+  it('편집 자세 층과 씬 뷰가 그리는 공(editElementLayers)이 같은 공이다(그린 공 = 센서가 보는 공)', () => {
+    for (const objects of [chassisScene(), hopperScene(), { R: hopperScene().R }]) {
+      const layer = ballLayerFor(objects, 'R', OPTIONS)!
+      const layers = editElementLayers(objects, 'R', BIOBUZZ, [false, false])
+      // 그림은 팀 자리(solid) → 자동 자리(preview) 순, 층은 시뮬레이터 번호 순이라 둘을 이으면 같다
+      const drawn = [...layers.solid, ...layers.preview]
+      expect(drawn).toHaveLength(layer.count)
+      drawn.forEach((ball, i) => {
+        expect(ball.kind).toBe(layer.kinds[i])
+        for (let k = 0; k < 3; k++) near(ball.position[k], layer.centers[3 * i + k], 1e-12)
+      })
+    }
+  })
+
+  it('배치 부분은 (시즌 판, HIVE 상태)마다 한 번 만든다: 층을 고쳐도 다음 층에 새지 않는다', () => {
+    const objects = chassisScene()
+    const first = ballLayerFor(objects, 'R', OPTIONS)!
+    first.centers.fill(0)
+    first.radii.fill(0)
+    const again = ballLayerFor(objects, 'R', OPTIONS)!
+    expect(again.centers.some((value) => value !== 0)).toBe(true)
+    expect(again.radii.every((value) => value > 0)).toBe(true)
+    // 같은 입력의 편집 자세 공 목록은 같다
+    expect(editBalls(objects, 'R', BIOBUZZ, [false, false])).toEqual(
+      editBalls(objects, 'R', BIOBUZZ, [false, false])
+    )
+    // 로봇을 지정하지 않으면 시작 배치만
+    expect(editBalls(objects, null, BIOBUZZ, [false, false])).toHaveLength(PRELOAD_AT)
+    expect(editBalls(objects, 'R', resolveSeason('none'), [false, false])).toEqual([])
   })
 })

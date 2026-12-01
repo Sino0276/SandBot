@@ -63,12 +63,16 @@ import {
   robotNeedsMassModel,
   runFieldOf,
   withRunField,
+  WORLD_INFO_NOTICES,
   type WorldSpecResult
 } from './worldSpec'
-import { runElementsOf, withElements } from './worldElements'
+import { ballLayerFor, runElementsOf, withElements } from './worldElements'
 import { withSensorNoise, withSensorWarnings } from './worldSensors'
 import { runCamerasOf, withCameraWarnings } from './worldCameras'
 import { cameraSelfHit } from '../editor/hardware/cameraSelfHit'
+import { tagsHiddenByBalls } from '../editor/hardware/cameraReading'
+import { sensorEditPose } from '../editor/hardware/sensorReading'
+import { resolveSeason } from '../../../shared/sim/seasons/seasons'
 
 // 실행 흐름: OpMode 목록 읽기, INIT(필요하면 저장) → START → STOP, 일시 정지·한 단계·속도, 게임패드,
 // 그리고 메인의 PlayEvent를 스토어에 넣는 구독. JVM·컴파일·페이스는 메인(src/main/sidecar)이 맡는다.
@@ -504,7 +508,11 @@ async function runInit(): Promise<void> {
   if (warning && movesInWorld)
     addConsole({ type: 'notice', key: 'worldGenerationStale', params: {} }, null, 'warning')
   for (const notice of world?.warnings ?? [])
-    addConsole({ type: 'notice', ...notice }, null, 'warning')
+    addConsole(
+      { type: 'notice', ...notice },
+      null,
+      WORLD_INFO_NOTICES.has(notice.key) ? 'info' : 'warning'
+    )
   dismissNotice(lastPlayNotice)
   lastPlayNotice = 0
 
@@ -620,6 +628,9 @@ function worldFor(
     }
     const formatDistance = (meters: number): string =>
       `${formatLength(meters, lengthUnit)} ${i18n.t(`units.symbols.${lengthUnit}`)}`
+    // 센서·웹캠이 t = 0에 볼 경기 요소 공(6c): 인스펙터 값 줄·기즈모와 같은 층을 실행의 개인 설정(field)으로 만든다. withElements는
+    // 센서 경고 뒤에 세계 설명에 공을 넣으므로(Console 경고 순서) 층은 따로 만든다. 설정이 꺼졌으면 null(공 없는 필드)
+    const balls = ballLayerFor(objects, robotId, field)
     const withSensors = withSensorWarnings(
       built,
       objects,
@@ -633,10 +644,25 @@ function worldFor(
           sensor.kind === 'distance' ? 'distanceSensor' : 'colorSensor',
           reachM
         ),
-      field.season
+      field.season,
+      balls,
+      (kind) => i18n.t(`hardware.sensorReading.surfaces.balls.${kind}`)
     )
-    const withCameras = withCameraWarnings(withSensors, objects, formatDistance, (camera) =>
-      cameraSelfHit(objects, robotId, camera.objectId, camera.inRobot, camera.model)
+    const withCameras = withCameraWarnings(
+      withSensors,
+      objects,
+      formatDistance,
+      (camera) => cameraSelfHit(objects, robotId, camera.objectId, camera.inRobot, camera.model),
+      balls
+        ? (camera) =>
+            tagsHiddenByBalls(
+              resolveSeason(field.season),
+              field.hiveTipped,
+              sensorEditPose(objects, robotId, camera.inRobot),
+              camera.model,
+              balls
+            )
+        : undefined
     )
     // 시즌 경고는 센서·웹캠 경고 뒤(필드 쪽 경고를 모아 둔다). 경기 요소(6a)는 실행의 시즌을 넣은 뒤(시즌에 공이 있을 때만)
     return withSensorNoise(

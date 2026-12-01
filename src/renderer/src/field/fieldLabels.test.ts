@@ -2,11 +2,13 @@ import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { SEASON_IDS, resolveSeason } from '../../../shared/sim/seasons/seasons'
 import { START_FACINGS } from '../../../shared/sim/seasons/startPose'
+import { ELEMENT_KINDS } from '../../../shared/sim/worldSpec'
 import en from '../i18n/locales/en'
 import ko, { type Messages } from '../i18n/locales/ko'
 import {
   hiveLabelKey,
   overlapTargetLabel,
+  sensorSurfaceLabel,
   seasonLabelKey,
   startPresetLabelKey,
   structureLabelKey,
@@ -39,6 +41,8 @@ for (const id of SEASON_IDS) {
 for (const facing of START_FACINGS) keys.push(`inspector.startFacing.${facing}`)
 for (const alliance of ['red', 'blue']) keys.push(`inspector.startAlliance.${alliance}`)
 keys.push('inspector.startOutline', 'inspector.startFacing.label', 'hierarchy.fieldRow')
+// 6c: 센서가 맞은 경기 요소 공의 이름(SurfaceRef 'ball')
+for (const kind of ELEMENT_KINDS) keys.push(`hardware.sensorReading.surfaces.balls.${kind}`)
 
 describe('시즌 필드 번역', () => {
   it.each([
@@ -73,5 +77,34 @@ describe('overlapTargetLabel', () => {
       'field.wallGeneric'
     )
     expect(overlapTargetLabel(biobuzz, [], t)).toBe('')
+  })
+})
+
+describe('sensorSurfaceLabel 공(6c)', () => {
+  const t = ((key: string) => key) as unknown as TFunction
+  const biobuzz = resolveSeason('biobuzz')
+
+  it('공 종류마다 hardware.sensorReading.surfaces.balls.<종류> 키를 쓴다(층 없이 SurfaceRef만으로)', () => {
+    for (const element of ELEMENT_KINDS)
+      expect(sensorSurfaceLabel(biobuzz, { kind: 'ball', index: 7, element }, t)).toBe(
+        `hardware.sensorReading.surfaces.balls.${element}`
+      )
+    // 시즌과 관계없이 같다(공 번호는 라벨에 쓰지 않는다)
+    expect(
+      sensorSurfaceLabel(resolveSeason('none'), { kind: 'ball', index: 0, element: 'pollen' }, t)
+    ).toBe('hardware.sensorReading.surfaces.balls.pollen')
+  })
+
+  it('ko·en 글자: POLLEN, 빨강·파랑 NECTAR', () => {
+    expect(ko.hardware.sensorReading.surfaces.balls).toEqual({
+      pollen: 'POLLEN',
+      nectarRed: '빨강 NECTAR',
+      nectarBlue: '파랑 NECTAR'
+    })
+    expect(en.hardware.sensorReading.surfaces.balls).toEqual({
+      pollen: 'POLLEN',
+      nectarRed: 'Red NECTAR',
+      nectarBlue: 'Blue NECTAR'
+    })
   })
 })

@@ -80,6 +80,14 @@ import type { ColliderShapeLookup } from '../scene/meshHull'
 export type WorldWarningKey = Extract<ConsoleNoticeKey, `world${string}`>
 export type WorldWarning = { key: WorldWarningKey; params: Record<string, string | number> }
 
+// 경고가 아니라 안내(info)로 Console에 보이는 세계 설명 알림(INIT playActions): 6c가 t = 0에 센서·웹캠이 공을 본다고 미리
+// 알리는 줄(설정 실수가 아니라 시뮬레이터의 값이 실제와 다를 수 있다는 설명이다)[결정: 6c. 경고(주황)가 아니라 안내(info)로 둔다:
+// 팀이 Preload Slot의 공을 컬러 센서로 읽게 일부러 둔 것은 정상이고 자동 프리로드만 놀랍기 때문]
+export const WORLD_INFO_NOTICES: ReadonlySet<WorldWarningKey> = new Set<WorldWarningKey>([
+  'worldSensorSeesBall',
+  'worldCameraSeesBall'
+])
+
 // 메카넘 자동 롤러에서 "중심선 위"로 볼 거리(m)와 "앞뒤로 구름"으로 볼 각 오차
 const ROLLER_POSITION_EPSILON = 0.005
 const ROLLER_ANGLE_EPSILON = 1 * DEG

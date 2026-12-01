@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Articulation } from '../../../shared/sim/articulation'
+import { withBalls, type BallRays } from '../../../shared/sim/ballRays'
+import type { RayCaster, SurfaceRef } from '../../../shared/sim/fieldRaycast'
 import {
   composeFrames,
   planarFrame,
@@ -22,10 +24,18 @@ import { defaultWheel } from '../scene/wheel'
 import { buildWorldSpec, type WorldWarning } from './worldSpec'
 import {
   sensorExclusions,
+  sensorSelfHitReach,
   withSensorNoise,
   withSensorWarnings,
   type SensorSelfHitCheck
 } from './worldSensors'
+
+// 공 층 연결 시험(6c)은 withBalls를 가로챈다: 공의 기하(광선·구)는 shared 쪽 시험이 맡고, 여기서는 INIT 경고·reach가 층을 받아
+// 그 센서의 편집 자세 값에서 맞는 면이 공인지를 보는 규칙만 시험한다. 가로채지 않을 때는 실제 함수 그대로다.
+vi.mock('../../../shared/sim/ballRays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../shared/sim/ballRays')>()
+  return { ...actual, withBalls: vi.fn(actual.withBalls) }
+})
 
 // 세계 설명의 거리·컬러 센서(4c B, spec-4c §1.2·§3 B1–B6·B10)
 
@@ -557,5 +567,127 @@ describe('B10: 프로젝트 파일의 조준 속성', () => {
     expect(Object.keys(loaded.c1.components![0].props).sort()).toEqual(
       Object.keys(propertyDefaults('colorSensor')).sort()
     )
+  })
+})
+
+// ---- 공 층(6c): INIT의 편집 자세 reach와 안내 worldSensorSeesBall ----
+
+// 모든 광선이 센서 앞 t에서 surface에 맞는 가짜 캐스터
+function fakeCaster(t: number, surface: SurfaceRef): RayCaster {
+  return {
+    cast: () => ({ t, cosIncidence: 1, rgb: [0.65, 0.55, 0.08], nir: 0.7, surface }),
+    blocked: () => false,
+    panelMirrors: () => []
+  }
+}
+
+const LAYER: BallRays = {
+  count: 1,
+  centers: new Float64Array([0.5, 0, 0.1]),
+  radii: new Float64Array([0.03555]),
+  kinds: ['pollen'],
+  flags: new Uint8Array(1)
+}
+
+describe('withSensorWarnings 공 층(6c)', () => {
+  const noHit: SensorSelfHitCheck = () => null
+  const label = (kind: string): string => `ball:${kind}`
+  const seesBall = (warnings: readonly WorldWarning[]): WorldWarning[] =>
+    warnings.filter((w) => w.key === 'worldSensorSeesBall')
+
+  function setup(): { objects: SceneObjects; built: ReturnType<typeof buildWorldSpec> } {
+    const objects = sensorRobot()
+    return { objects, built: buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects)) }
+  }
+
+  it('편집 자세 값에서 센서가 맞는 면이 공이면 센서마다 worldSensorSeesBall { name, ball }(공 종류의 글자)', () => {
+    const { objects, built } = setup()
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? fakeCaster(0.05, { kind: 'ball', index: 2, element: 'nectarRed' }) : caster
+    )
+    try {
+      const warned = withSensorWarnings(built, objects, String, noHit, 'biobuzz', LAYER, label)
+      // 하이어라키 순서: 거리 front, 컬러 floorLeft, 거리 side, 컬러 floorRight
+      expect(seesBall(warned.warnings).map((w) => w.params)).toEqual([
+        { name: ' front ', ball: 'ball:nectarRed' },
+        { name: 'floorLeft', ball: 'ball:nectarRed' },
+        { name: 'side', ball: 'ball:nectarRed' },
+        { name: 'floorRight', ball: 'ball:nectarRed' }
+      ])
+      // 센서의 다른 경고 뒤에 온다: 자기 가림이 있으면 그 센서의 SelfHit 다음이 SeesBall이다
+      const withHit = withSensorWarnings(
+        built,
+        objects,
+        String,
+        (sensor) =>
+          sensor.name === ' front ' ? { kind: 'axis', partId: 'R', distance: 0.02 } : null,
+        'biobuzz',
+        LAYER,
+        label
+      )
+      const order = withHit.warnings
+        .filter((w) => w.key === 'worldSensorSelfHit' || w.key === 'worldSensorSeesBall')
+        .map((w) => [w.key, w.params.name])
+      expect(order.slice(0, 2)).toEqual([
+        ['worldSensorSelfHit', ' front '],
+        ['worldSensorSeesBall', ' front ']
+      ])
+    } finally {
+      vi.mocked(withBalls).mockReset()
+    }
+  })
+
+  it('층이 없거나 맞는 면이 공이 아니면 없다(공 없는 필드와 같은 경고)', () => {
+    const { objects, built } = setup()
+    const base = withSensorWarnings(built, objects, String, noHit, 'biobuzz')
+    for (const balls of [undefined, null]) {
+      const warned = withSensorWarnings(built, objects, String, noHit, 'biobuzz', balls, label)
+      expect(warned.warnings).toEqual(base.warnings)
+    }
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? fakeCaster(0.05, { kind: 'structure', index: 0 }) : caster
+    )
+    try {
+      expect(
+        seesBall(
+          withSensorWarnings(built, objects, String, noHit, 'biobuzz', LAYER, label).warnings
+        )
+      ).toEqual([])
+    } finally {
+      vi.mocked(withBalls).mockReset()
+    }
+  })
+
+  it('공 종류 글자를 주지 않으면 종류 id를 그대로 쓴다', () => {
+    const { objects, built } = setup()
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? fakeCaster(0.05, { kind: 'ball', index: 0, element: 'pollen' }) : caster
+    )
+    try {
+      const warned = withSensorWarnings(built, objects, String, noHit, 'biobuzz', LAYER)
+      expect(seesBall(warned.warnings)[0].params).toEqual({ name: ' front ', ball: 'pollen' })
+    } finally {
+      vi.mocked(withBalls).mockReset()
+    }
+  })
+})
+
+describe('sensorSelfHitReach 공 층(6c)', () => {
+  it('층을 주면 공이 보이는 거리가 reach이고, 주지 않으면 6c 전과 같다', () => {
+    const objects = sensorRobot()
+    const built = buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects))
+    const sensor = built.sensors.find((s) => s.name === ' front ')!
+    const plain = sensorSelfHitReach(built.spec!, 'biobuzz', sensor)
+    vi.mocked(withBalls).mockClear()
+    expect(sensorSelfHitReach(built.spec!, 'biobuzz', sensor, null)).toBe(plain)
+    expect(vi.mocked(withBalls).mock.calls[0][2]).toBeNull()
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? fakeCaster(0.05, { kind: 'ball', index: 0, element: 'pollen' }) : caster
+    )
+    try {
+      expect(sensorSelfHitReach(built.spec!, 'biobuzz', sensor, LAYER)).toBeCloseTo(0.05, 2)
+    } finally {
+      vi.mocked(withBalls).mockReset()
+    }
   })
 })

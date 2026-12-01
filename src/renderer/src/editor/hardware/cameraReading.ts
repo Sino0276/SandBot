@@ -1,5 +1,10 @@
 import type { TFunction } from 'i18next'
-import { trueIntrinsics, type TrueIntrinsics } from '../../../../shared/sim/cameraData'
+import type { BallRays } from '../../../../shared/sim/ballRays'
+import {
+  trueIntrinsics,
+  type CameraModelId,
+  type TrueIntrinsics
+} from '../../../../shared/sim/cameraData'
 import type { FieldSpec, SeasonId } from '../../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
 import type { SensorPose } from '../../../../shared/sim/sensorFrame'
@@ -63,6 +68,8 @@ export type CameraReadingInput = {
   exclusion: CameraExclusion | null
   // 자기 가림. 없으면 보지 않는다(시험·로봇 밖)
   selfHit?: (mount: SensorMountInRobot) => SelfHit | null
+  // 태그를 가리는 경기 요소 공 층(6c, play/worldElements.ts ballLayerFor로 그 웹캠의 로봇). 없거나 null이면 공 없는 필드
+  balls?: BallRays | null
 }
 
 // 시즌·HIVE 상태마다 판정기 하나(FieldVision은 생성자에서 태그 자세를 푼다). 시즌 판(resolveSeason)은 모듈 상수라 WeakMap
@@ -79,6 +86,25 @@ export function fieldVisionFor(
   let vision = bySpec.get(key)
   if (!vision) bySpec.set(key, (vision = new FieldVision(spec, hiveTipped)))
   return vision
+}
+
+// 편집 자세에서 공이 가리는 태그 id(오름차순, 6c INIT 안내 worldCameraSeesBall): 공 층 없이는 보이는데 공 층을 얹으면 가림으로
+// 놓치는 태그. 인스펙터 줄과 같은 640×480·데시메이션 3의 FieldVision.observe를 두 번 부른다. 공 층이 없거나 비면 []
+export function tagsHiddenByBalls(
+  spec: FieldSpec,
+  hiveTipped: readonly [boolean, boolean],
+  pose: SensorPose,
+  model: CameraModelId,
+  balls: BallRays | null | undefined
+): number[] {
+  if (!balls || balls.count === 0) return []
+  const vision = fieldVisionFor(spec, hiveTipped)
+  const without = vision.observe(pose, model, PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_DECIMATION)
+  const visible = new Set(without.filter((o) => o.visible).map((o) => o.id))
+  return vision
+    .observe(pose, model, PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_DECIMATION, null, balls)
+    .filter((o) => !o.visible && o.rejection === 'occluded' && visible.has(o.id))
+    .map((o) => o.id)
 }
 
 // 보이는 태그를 SDK 묶음으로 나눈다(묶음은 그 묶음의 첫 보이는 id 순, 묶음 안은 id 오름차순)
@@ -114,13 +140,19 @@ export function cameraReadingModel(input: CameraReadingInput): CameraReadingMode
   const lens = trueIntrinsics(model, PREVIEW_WIDTH, PREVIEW_HEIGHT)
   const spec = resolveSeason(input.season)
   const pose = sensorEditPose(objects, robotId, mount)
-  const observations = fieldVisionFor(spec, input.hiveTipped).observe(
-    pose,
-    model,
-    PREVIEW_WIDTH,
-    PREVIEW_HEIGHT,
-    DEFAULT_DECIMATION
-  )
+  const vision = fieldVisionFor(spec, input.hiveTipped)
+  // 공 층이 없으면 6c 전과 같은 호출(공 없는 필드)이다
+  const observations = input.balls
+    ? vision.observe(
+        pose,
+        model,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+        DEFAULT_DECIMATION,
+        null,
+        input.balls
+      )
+    : vision.observe(pose, model, PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_DECIMATION)
   const rejected = { occluded: 0, tooSmall: 0, grazing: 0 }
   for (const observation of observations) {
     const reason = observation.rejection
