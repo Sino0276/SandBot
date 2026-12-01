@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { isTagsInput, TAG_INPUT_STRIDE } from '../sidecarProtocol'
+import { ballBlocks } from './ballRays'
 import { raycasterFor } from './fieldRaycast'
 import type { SensorPose } from './sensorFrame'
 import { rotationMatrix } from './seasons/fieldGeometry'
 import type { FieldSpec, FieldTag } from './seasons/fieldSpec'
 import { resolveSeason } from './seasons/seasons'
 import { clusterFieldPoses, tagFieldPose } from './seasons/tagPoses'
+import { ballLayer } from './testkit'
 import {
   APRILTAG_PIXEL_ORIGIN,
   CV_FROM_SENSOR,
@@ -590,5 +592,140 @@ describe('묶음 원점 (A9)', () => {
         expect(Math.abs(v - quaternion[i]), name).toBeLessThan(1e-4)
       )
     }
+  })
+})
+
+describe('FieldVision 공 가림 (6c)', () => {
+  // 원점의 카메라(+X를 봄)가 1 m 앞의 태그(앞면이 카메라를 봄)를 본다. 판정 점 9개는 태그 틀 (u, v)·s/2다
+  const D = 1
+  const field = oneTagField({ x: D, y: 0, z: 0 })
+  const tag = field.aprilTags.tags[0]
+  const vision = new FieldVision(field, START)
+  const samples = OCCLUSION_SAMPLES.map(([u, v]) => tagPoint(tag, START, u, v))
+  const observe = (balls: ReturnType<typeof ballLayer> | null): TagObservation =>
+    vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3, null, balls)[0]
+  // 원점에서 표본 s까지 선분의 비율 f 지점에 반지름 r인 공
+  const onSegment = (s: Vec3, f: number, r: number, flags = 0) => ({
+    x: s.x * f,
+    y: s.y * f,
+    z: s.z * f,
+    r,
+    flags
+  })
+  // 표본마다 그 선분을 이 층이 막는지(vision.ts와 같은 선분 길이)
+  const blockedSamples = (balls: ReturnType<typeof ballLayer>): boolean[] =>
+    samples.map((p) => {
+      const length = Math.hypot(p.x, p.y, p.z)
+      return ballBlocks(
+        balls,
+        ORIGIN_CAMERA.origin,
+        { x: p.x / length, y: p.y / length, z: p.z / length },
+        length - 1e-6
+      )
+    })
+
+  it('공 없이는 보이고, 표본 하나만 가려도 occluded(9점 중 하나라도)', () => {
+    expect(observe(null)).toMatchObject({ visible: true, rejection: null })
+    const one = ballLayer([onSegment(samples[0], 0.5, 0.004)])
+    expect(blockedSamples(one)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ])
+    expect(observe(one)).toMatchObject({ visible: false, rejection: 'occluded' })
+    // 같은 장소에서도 중심 표본(8)만 가리는 공
+    const center = ballLayer([onSegment(samples[8], 0.5, 0.004)])
+    expect(blockedSamples(center).filter(Boolean)).toHaveLength(1)
+    expect(blockedSamples(center)[8]).toBe(true)
+    expect(observe(center)).toMatchObject({ visible: false, rejection: 'occluded' })
+  })
+
+  it('표본 아홉 모두 가리는 공도 occluded 하나(rejection은 occluded 그대로)', () => {
+    const all = ballLayer([onSegment(samples[8], 0.5, 0.06)])
+    expect(blockedSamples(all)).toEqual(Array(9).fill(true))
+    expect(observe(all)).toMatchObject({ visible: false, rejection: 'occluded' })
+  })
+
+  it('가리지 않는 공: 태그 뒤·옆·필드 밖(비트 2)·카메라 뒤는 그대로 보인다, 잠든 공(비트 1)은 가린다', () => {
+    const behindTag = ballLayer([{ x: D + 0.1, y: 0, z: 0, r: 0.05 }])
+    expect(observe(behindTag)).toMatchObject({ visible: true })
+    const beside = ballLayer([{ x: 0.5, y: 0.2, z: 0, r: 0.05 }])
+    expect(observe(beside)).toMatchObject({ visible: true })
+    const behindCamera = ballLayer([{ x: -0.5, y: 0, z: 0, r: 0.05 }])
+    expect(observe(behindCamera)).toMatchObject({ visible: true })
+    expect(observe(ballLayer([onSegment(samples[8], 0.5, 0.06, 2)]))).toMatchObject({
+      visible: true
+    })
+    expect(observe(ballLayer([onSegment(samples[8], 0.5, 0.06, 1)]))).toMatchObject({
+      visible: false,
+      rejection: 'occluded'
+    })
+  })
+
+  it('태그 바로 앞(선분 끝 직전)의 공은 가리고, 선분 끝보다 뒤에서 시작하는 공은 가리지 않는다', () => {
+    // 태그 면에 닿은 공(가운데가 태그 앞 r + 1 mm): 면에 닿지 않고 앞을 막는다
+    const touching = ballLayer([{ x: D - 0.05 - 0.001, y: 0, z: 0, r: 0.05 }])
+    expect(observe(touching)).toMatchObject({ visible: false, rejection: 'occluded' })
+    // 표본 선분 끝(길이 − 1e-6)이 공 안에서 끝나도 들어가는 점이 끝 앞이면 가린다. 들어가는 점이 끝보다 뒤면 아니다
+    const after = ballLayer([{ x: D + 0.0501, y: 0, z: 0, r: 0.05 }])
+    expect(observe(after)).toMatchObject({ visible: true })
+  })
+
+  it('렌즈(원점)가 공 안이면 그 공을 무시하고 밖이면 가린다', () => {
+    const inside = ballLayer([{ x: 0.01, y: 0, z: 0, r: 0.05 }])
+    expect(observe(inside)).toMatchObject({ visible: true })
+    const outside = ballLayer([{ x: 0.2, y: 0, z: 0, r: 0.05 }])
+    expect(observe(outside)).toMatchObject({ visible: false, rejection: 'occluded' })
+  })
+
+  it('공이 null·빈 층이면 판정이 공 인자를 넘기지 않은 것과 바이트까지 같다', () => {
+    const plain = vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3)
+    expect(vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3, null, null)).toStrictEqual(
+      plain
+    )
+    expect(
+      vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3, null, ballLayer([]))
+    ).toStrictEqual(plain)
+    // 공이 모두 시야 밖이어도 같다
+    const far = ballLayer([
+      { x: 5, y: 5, z: 5, r: 0.05 },
+      { x: -2, y: 0, z: 0, r: 0.05 }
+    ])
+    expect(vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3, null, far)).toStrictEqual(
+      plain
+    )
+  })
+
+  it('BIOBUZZ 기준 장면: 보이던 태그 앞의 공은 그 태그만 가린다', () => {
+    const v = new FieldVision(biobuzz, START)
+    const pose = camera({ x: 1.336, y: -0.32385, z: 0.3 }, Math.PI, Math.PI / 6)
+    const base = v.observe(pose, 'logitechC920', 640, 480, 3)
+    expect(ids(base, null)).toEqual([30, 31, 34, 35, 36, 37])
+    // 태그 35의 중심 표본 선분 위, 태그 앞 5 cm에 작은 공(반지름 1 cm): 35만 가려진다(큰 공은 이웃 태그도 가린다)
+    const t35 = biobuzz.aprilTags.tags.find((t) => t.id === 35) as FieldTag
+    const center = tagPoint(t35, START, 0, 0)
+    const d = {
+      x: center.x - pose.origin.x,
+      y: center.y - pose.origin.y,
+      z: center.z - pose.origin.z
+    }
+    const L = Math.hypot(d.x, d.y, d.z)
+    const ball = ballLayer([
+      {
+        x: pose.origin.x + (d.x / L) * (L - 0.05),
+        y: pose.origin.y + (d.y / L) * (L - 0.05),
+        z: pose.origin.z + (d.z / L) * (L - 0.05),
+        r: 0.01
+      }
+    ])
+    const blocked = v.observe(pose, 'logitechC920', 640, 480, 3, null, ball)
+    expect(ids(blocked, 'occluded')).toEqual([32, 33, 35])
+    expect(ids(blocked, null)).toEqual([30, 31, 34, 36, 37])
   })
 })
