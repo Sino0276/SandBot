@@ -396,4 +396,33 @@ describe('withCameraWarnings', () => {
     const empty = { ...built, spec: null }
     expect(withCameraWarnings(empty, objects, String, selfHit)).toBe(empty)
   })
+
+  // 6c: 공이 가리는 태그는 웹캠의 다른 경고 뒤에, 비어 있지 않을 때만 worldCameraSeesBall { name, tags }
+  it('hiddenByBalls가 낸 태그가 있으면 그 웹캠에 worldCameraSeesBall(자기 가림 뒤), 비면 없다', () => {
+    const objects: SceneObjects = {
+      R: object('R', 'robot', null, [0, 0, 0], [0, 0, 0], { hardware: ROBOT_HARDWARE }),
+      a: object('a', 'part', 'R', [0.2, 0.1, 0.3], [0, 0, 0], {
+        visual: mesh('box'),
+        components: [webcam('camA')]
+      }),
+      b: object('b', 'part', 'R', [0.2, -0.1, 0.3], [0, 0, 0], {
+        visual: mesh('box'),
+        components: [webcam('camB')]
+      })
+    }
+    const built = buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects))
+    const selfHit: CameraSelfHitCheck = (camera) =>
+      camera.name === 'camA' ? { kind: 'axis', partId: 'R', distance: 0.1 } : null
+    const hidden = (camera: { name: string }): readonly number[] =>
+      camera.name === 'camA' ? [34, 35, 37] : []
+    const result = withCameraWarnings(built, objects, String, selfHit, hidden)
+    expect(result.warnings.slice(built.warnings.length)).toEqual([
+      { key: 'worldCameraSelfHit', params: { name: 'camA', part: 'R' } },
+      { key: 'worldCameraSeesBall', params: { name: 'camA', tags: '34·35·37' } }
+    ])
+    // 판정을 주지 않으면 6c 전과 같다
+    expect(withCameraWarnings(built, objects, String, selfHit).warnings).toEqual(
+      withCameraWarnings(built, objects, String, selfHit, () => []).warnings
+    )
+  })
 })

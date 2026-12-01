@@ -140,6 +140,52 @@ describe('sensorSurfaceLabel', () => {
   })
 })
 
+describe('공 이름과 도움말(6c)', () => {
+  it('맞은 면이 공이면 종류 이름(POLLEN·빨강·파랑 NECTAR), 영어도', async () => {
+    const ball = (element: 'pollen' | 'nectarRed' | 'nectarBlue') =>
+      sensorSurfaceLabel(BIOBUZZ, { kind: 'ball', index: 3, element }, t())
+    expect([ball('pollen'), ball('nectarRed'), ball('nectarBlue')]).toEqual([
+      'POLLEN',
+      '빨강 NECTAR',
+      '파랑 NECTAR'
+    ])
+    await i18n.changeLanguage('en')
+    try {
+      expect([ball('pollen'), ball('nectarRed'), ball('nectarBlue')]).toEqual([
+        'POLLEN',
+        'Red NECTAR',
+        'Blue NECTAR'
+      ])
+    } finally {
+      await i18n.changeLanguage('ko')
+    }
+  })
+
+  // spec-6c §3: 도움말이 공이 보인다고 말하고(시작 배치·프리로드, 개인 설정, 시즌), HIVE 시작 상태·FLOWER 상자·다른 로봇과 자기
+  // 몸체를 말한다. 예전 "게임 요소는 보지 않습니다" 문장은 없다
+  it('센서·웹캠 도움말은 공이 보이는 조건과 한계를 말한다(ko·en)', () => {
+    for (const hint of [ko.hardware.sensorReading.hint, ko.hardware.cameraReading.hint]) {
+      expect(hint).toContain('경기 요소')
+      expect(hint).toContain('프리로드')
+      expect(hint).toContain('HIVE 시작 상태')
+      expect(hint).toContain('FLOWER')
+      expect(hint).toContain('다른 로봇')
+      expect(hint).not.toContain('게임 요소는 보지 않습니다')
+    }
+    for (const hint of [en.hardware.sensorReading.hint, en.hardware.cameraReading.hint]) {
+      expect(hint).toContain('game elements')
+      expect(hint).toContain('preload')
+      expect(hint).toContain('HIVE start state')
+      expect(hint).toContain('FLOWER')
+      expect(hint).toContain('Other robots')
+      expect(hint).not.toContain('game elements are not seen')
+    }
+    // 인스펙터 줄의 사실 문장은 그대로
+    expect(ko.hardware.sensorReading.hint).toContain('실행 중 값은 장치 탭')
+    expect(en.hardware.sensorReading.hint).toContain('Devices tab')
+  })
+})
+
 describe('편집 자세 값 글자', () => {
   it('거리: 유효·범위 밖·신호 약함, 표시 단위', () => {
     const valid = rangeModel({ distance: 0.5, raw: 0.5, surface: { kind: 'floor' } })
