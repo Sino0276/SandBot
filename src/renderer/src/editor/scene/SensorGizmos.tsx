@@ -310,7 +310,7 @@ function SensorGizmo({
     const staticCaster = raycasterFor(field)
     // 공 층(6c, spec-6c §3): 편집 자세 값(자기 가림 reach)은 인스펙터 줄과 같은 층(관절 0, 미리보기 없음), 그리는 광선·값은 표시
     // 자세를 따르는 층(관절 미리보기가 그 관절 하위 팀 Preload Slot을 옮긴다). 실행이 필드를 잠그면 정적 필드만 그린다(실시간
-    // 값은 장치 탭, 60 Hz 공을 구독하지 않는다)
+    // 값은 장치 탭, 60 Hz 공을 구독하지 않는다)[결정: spec-6c §3]
     const ballOptions = {
       season,
       hiveTipped: locked?.hiveTipped ?? hiveTippedOf(hiveState),
