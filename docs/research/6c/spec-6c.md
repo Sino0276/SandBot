@@ -37,7 +37,7 @@ export type BallRays = {
 
 - `ElementTickState` (6a) is a structural subtype (`count`, `centers`, `radii`, `kinds`, `flags`), so tests may hand it in directly.
 - The layer is **read only** and may alias live simulator arrays (zero-copy). Consumers must not keep it across ticks or mutate it.
-- Materials and the inside-ball depth cap come from the season (`resolveElementType(field, kind)`: `material.rgb`, `material.nir`, `contact.coreDepthRatio`), never from the layer. A ball whose kind is unknown to the season is skipped.
+- Materials and the inside-ball depth cap come from the season (`resolveElementType(field, kind)`: `material.rgb`, `material.nir`, `contact.coreDepthRatio`), never from the layer. A ball whose kind is unknown to the season has no material, so it is skipped **by `cast` only**; `ballBlocks` takes no season and never looks at kinds, so such a ball would still block (`blocked`, 4d occlusion). This cannot happen in the simulator (`ElementWorld` takes its kinds from the same season) nor in the renderer (`ballLayerFor` is null when the season has no elements); it is documented, not guarded `[결정: 6c review]`.
 
 Exports (names are the contract):
 

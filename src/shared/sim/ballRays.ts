@@ -64,7 +64,7 @@ function opticsOf(table: readonly KindOptics[], kind: SimElementKind): KindOptic
 
 // origin에서 단위 방향 dir로 (0, maxT) 안에 보이는 공이 있는지(any-hit 구간 검사). 필드 밖(flags 비트 2) 공은 뺀다(잠든 공은
 // 보인다). 원점이 공 안(또는 표면 위)이면 그 공은 가리지 않는다(상자와 같은 규칙: 광선은 자기가 들어 있는 것에 막히며 시작하지
-// 않는다) [결정: spec-6c §1.3. 렌즈가 공 안인 웹캠은 그 공을 무시한다]. 종류는 보지 않는다(막는 데 재질이 필요 없다). 할당 없음. 4d 태그 가림과 합성 캐스터의 blocked·panelMirrors가 같이 쓴다
+// 않는다) [결정: spec-6c §1.3. 렌즈가 공 안인 웹캠은 그 공을 무시한다]. 종류는 보지 않는다(막는 데 재질이 필요 없다: 시즌이 모르는 종류의 공은 cast는 건너뛰지만 여기서는 막는다. 시뮬레이터와 렌더러는 그런 층을 만들지 않는다 [결정: 6c 리뷰, 보호하지 않고 문서화]). 할당 없음. 4d 태그 가림과 합성 캐스터의 blocked·panelMirrors가 같이 쓴다
 export function ballBlocks(
   balls: BallRays | null | undefined,
   origin: Vec3,

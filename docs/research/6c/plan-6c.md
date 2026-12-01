@@ -21,7 +21,7 @@ POLLEN·NECTAR의 가시·근적외 반사율, 구멍 26개와 광택의 광학 
 
 ## 버전·해시
 
-`WORLD_SPEC_VERSION` 8, `PROJECT_VERSION` 14, 사이드카 프로토콜 4, `MESH_CACHE_TAG` `model-v5` 모두 그대로. 기준 해시 1~10 그대로(차분 시험이 확인), 열한째(`ballSensors()`: 6a `gardenIntake` + 앞 거리 센서·인테이크 컬러 센서·웹캠)만 새로 잰다. 구 계산은 사칙연산과 `sqrt`만 쓰므로 Node·Electron을 올릴 때 다시 볼 해시가 늘지 않는다.
+`WORLD_SPEC_VERSION` 8, `PROJECT_VERSION` 14, 사이드카 프로토콜 4, `MESH_CACHE_TAG` `model-v5` 모두 그대로. 기준 해시 1~10 그대로(차분 시험이 확인), 열한째(`ballSensors()`: 6a `gardenIntake` + 앞 거리 센서·인테이크 컬러 센서·웹캠)만 새로 잰다. 구 교차식 자체는 사칙연산과 `sqrt`만 쓰지만(새 libm 함수를 더하지 않는다) 열한째의 입력은 여섯째·일곱째와 같은 센서·웹캠 모델의 `cos`·`sin`·`acos`·`atan`·`pow`·`log`에 기대므로, Node·Electron을 올릴 때 다시 볼 해시가 하나 는다(그 함수 값이 바뀌지 않으면 그대로다. 6c 리뷰에서 바로잡음).
 
 ## 구현 순서
 

@@ -348,7 +348,8 @@ export type SensorSelfHitCheck = (sensor: WorldSensorEntry, reachM: number) => S
 // - worldSensorBelowFloor: 원점(하우징 앞면, 로봇 좌표 z) < −SURFACE_TOLERANCE
 // - worldSensorSelfHit { part }: 자기 로봇 파트가 축 광선을 가림
 // - worldSensorSeesBall { name, ball }(6c, 공 층이 있을 때만, 안내): 편집 자세 값에서 센서가 맞는 면이 경기 요소 공(시작 배치·
-//   프리로드, 자동 프리로드 포함)이다 — t = 0의 첫 값이 벽 대신 공 거리라는 것을 미리 알린다. ball은 ballName(공 종류 → 글자)이다
+//   프리로드, 자동 프리로드 포함)이고 값이 있다(거리 센서가 범위 밖이면 아님) — t = 0의 첫 값이 벽 대신 공 거리라는 것을 미리
+//   알린다. ball은 ballName(공 종류 → 글자)이다
 // season은 자기 가림 reach를 잴 필드다. 빌더 결과의 시즌은 늘 'none'이고 실행의 시즌은 withRunField가 나중에 넣으므로,
 // INIT은 실행의 시즌을 넘긴다(인스펙터 값 줄과 같은 필드라야 Console과 값 줄의 판정이 같다). 생략하면 결과의 시즌이다.
 // spec이 없으면 그대로 둔다(시뮬레이터 없이 실행).
@@ -391,7 +392,13 @@ export function withSensorWarnings(
         key: 'worldSensorSelfHit',
         params: { name, part: objects[hit.partId]?.name ?? hit.partId }
       })
-    if (balls && reading.surface?.kind === 'ball')
+    // 거리 센서가 범위 밖(distance null)이면 맞은 면이 공이어도 첫 값은 공 거리가 아니라 범위 밖이다(인스펙터 줄은 '신호 약함')
+    // [결정: 6c 리뷰 — 안내 문구는 "첫 값이 그 공의 거리"라고 말하므로 값이 있을 때만 낸다. 컬러 센서는 값이 늘 있다]
+    if (
+      balls &&
+      reading.surface?.kind === 'ball' &&
+      (sensor.kind !== 'distance' || reading.distance !== null)
+    )
       warnings.push({
         key: 'worldSensorSeesBall',
         params: { name, ball: ballName(reading.surface.element) }

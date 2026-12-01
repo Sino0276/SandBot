@@ -654,6 +654,45 @@ describe('6c 통합 (d): HIVE 시작 상태는 위로 향한 CELL의 NECTAR 보�
 // (센서 조준은 로봇 좌표라 부모 회전과 관계없다) 센서마다 조준 방향 앞에 Preload Slot 공을 놓는다. 렌더러 층(편집 자세 로봇 좌표)과
 // 시뮬레이터의 첫 틱 공(관절 몸체 틀 왕복)이 같은 자리이고, 첫 틱 센서 값이 인스펙터 줄과 1 mm·1 count 안에서 같다. 회전 순서(ZYX)·앵커·
 // 부모 사슬 합성 규칙이 렌더러와 시뮬레이터에서 어긋나면 여기서 잡힌다.
+// ---- 범위 밖 거리 센서는 공 안내를 내지 않는다(6c 리뷰) ----
+
+describe('6c 통합: 거리 센서가 범위 밖이면 worldSensorSeesBall이 없다', () => {
+  // 앞 센서 하나와 그 앞 gap 만큼 떨어진 팀 자리 공 하나(로봇 R은 +X를 본다). 공 앞면까지의 거리가 gap이다. 로봇은 벽에서 먼
+  // 열린 자리(x = −0.9)에 둔다: 벽·구조물이 센서 값 대신 맞은 면이 되지 않게
+  const sceneAt = (gap: number): SceneObjects => ({
+    R: robot([-0.9, 0, 0]),
+    fd: sensorPart('fd', 'R', [0.2, 0, 0.12], 'distanceSensor', 'frontDist'),
+    slotA: slot('slotA', 'R', [0.2 + HOUSING + gap + POLLEN_R, 0, 0.12])
+  })
+  const noticesOf = (objects: SceneObjects): string[] => {
+    const layer = ballLayerFor(objects, 'R', layerOptions())
+    const built = buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects))
+    const warned = withSensorWarnings(built, objects, String, () => null, 'biobuzz', layer)
+    return warned.warnings
+      .filter((warning) => warning.key === 'worldSensorSeesBall')
+      .map((warning) => String(warning.params.name))
+  }
+
+  it('공이 10 cm 앞이면 값이 있고 안내가 한 번 뜬다(기준)', () => {
+    const objects = sceneAt(0.1)
+    const model = inspector(objects, 'fd', { balls: ballLayerFor(objects, 'R', layerOptions()) })
+    expect(distanceOf(model)).not.toBeNull()
+    expect(noticesOf(objects)).toEqual(['frontDist'])
+  })
+
+  it('공이 사용 가능 범위(POLLEN 약 0.55 m) 밖 0.6 m 앞이면 맞은 면은 공이어도 값이 null이라 안내가 없다', () => {
+    const objects = sceneAt(0.6)
+    const layer = ballLayerFor(objects, 'R', layerOptions())!
+    const model = inspector(objects, 'fd', { balls: layer })
+    // 인스펙터: 맞은 면은 공이지만 신호가 약해 범위 밖(null), 첫 틱 입력도 null
+    expect(model.kind === 'distance' && model.reading.surface?.kind).toBe('ball')
+    expect(distanceOf(model)).toBeNull()
+    const tick = firstTick(objects, { elements: true })
+    expect((tick.inputs.frontDist as { distance: number | null }).distance).toBeNull()
+    expect(noticesOf(objects)).toEqual([])
+  })
+})
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -815,7 +854,10 @@ describe('6c 통합: 회전·앵커가 있는 중첩 관절 아래의 센서와 
       const expected = sensors
         .filter((sensor) => {
           const model = inspector(objects, sensor.id, { balls: layer })
-          return model.kind !== 'excluded' && model.reading.surface?.kind === 'ball'
+          if (model.kind === 'excluded') return false
+          // 거리 센서가 범위 밖(null)이면 맞은 면이 공이어도 안내가 없다(첫 값이 공 거리가 아니다)
+          if (model.kind === 'distance' && model.reading.distance === null) return false
+          return model.reading.surface?.kind === 'ball'
         })
         .map((sensor) => sensor.device)
       // 안내 순서는 하이어라키(깊이 우선) 센서 순서라 집합으로 비교한다
