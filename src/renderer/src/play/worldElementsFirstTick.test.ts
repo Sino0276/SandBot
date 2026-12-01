@@ -31,7 +31,9 @@ import {
   type PlayData,
   type PlayRunField
 } from './playStore'
-import { runElementsOf, withElements } from './worldElements'
+import { sensorReadingModel } from '../editor/hardware/sensorReading'
+import { ballLayerFor, runElementsOf, withElements } from './worldElements'
+import { sensorExclusions } from './worldSensors'
 import { buildWorldSpec, withRunField, type WorldSpecResult } from './worldSpec'
 
 // 6a 통합(spec-6a §6): 렌더러가 손으로 만든 씬(바구니 안 빈 그룹의 Preload Slot 넷, Cylinder Collider 인테이크 롤러)에서
@@ -479,4 +481,111 @@ describe('6a 통합: Preload Slot·Cylinder Collider 씬 → 빌더 → JSON →
       expect(ball.position).toEqual([shown(x), shown(y), shown(z)])
     })
   }, 60_000)
+})
+
+// 6c 통합: 바퀴·충돌체·관절이 있는 intakeScene 로봇(INIT과 같은 형상 조회로 만든 3D 충돌 세계)에 거리·컬러 센서를 달아도 첫 틱 입력이
+// 인스펙터 줄(sensorReadingModel + ballLayerFor)과 정확히 같다. 섀시 센서는 부유 기저의 시작 자세 틀로 놓이고(바퀴가 있는 세계),
+// 공은 시작 배치(빨강 GARDEN 앞 한 줄)와 바구니 프리로드 넷이다.
+describe('6c 통합: 바퀴·충돌체가 있는 로봇의 센서가 공을 본다', () => {
+  const sensor = (
+    id: string,
+    parent: string,
+    position: V3,
+    type: 'distanceSensor' | 'colorSensor',
+    name: string,
+    props: Record<string, number> = {}
+  ): SceneObject => {
+    const base = createComponent(type, [], () => `c-${id}`)
+    return object(id, 'part', parent, position, {
+      components: [{ ...base, name, props: { ...base.props, ...props } }]
+    })
+  }
+  // 거리 센서 둘: dist는 바구니 안(둘째 자리 공 뒤 5.5 cm)에서 +X로 그 공을 보고, front는 섀시 앞에서 빨강 GARDEN 줄을 본다(공이 벽
+  // 바로 앞이라 벽 신호가 이긴다). 컬러 센서는 같은 공 위 2 cm에서 아래를 본다
+  const slotY = -0.5 * SLOT_PITCH
+  const slotZ = 0.2 + POLLEN_R + 0.001 - 0.25
+  const scene = (): SceneObjects => ({
+    ...intakeScene(),
+    dist: sensor('dist', 'hopper', [-0.09, slotY, slotZ], 'distanceSensor', 'hopperDist'),
+    front: sensor('front', 'R', [0.15, 0, 0.12], 'distanceSensor', 'frontDist'),
+    cs: sensor('cs', 'hopper', [0, slotY, slotZ + POLLEN_R + 0.02], 'colorSensor', 'hopperColor', {
+      aimPitch: -Math.PI / 2
+    })
+  })
+
+  it('첫 틱 distance·r·g·b·proximity = 인스펙터(공 층 포함)이고, 공을 끄면 인스펙터(층 없음)와 같다', () => {
+    const objects = scene()
+    const layer = ballLayerFor(objects, 'R', {
+      season: 'biobuzz',
+      hiveTipped: [false, false],
+      gameElements: true
+    })!
+    const reading = (
+      id: string,
+      balls: typeof layer | null
+    ): ReturnType<typeof sensorReadingModel> =>
+      sensorReadingModel({
+        objects,
+        objectId: id,
+        component: objects[id].components![0],
+        season: 'biobuzz',
+        bounds: null,
+        exclusion: sensorExclusions(objects, 'R').get(objects[id].components![0].id) ?? null,
+        loading: false,
+        balls
+      })
+    const on = reparse(build(objects).spec!)
+    const world = new PhysicsWorld(on)
+    const inputs = world.step(0, {}) as Record<string, Record<string, unknown>>
+    expect(on.distanceSensors?.map((d) => d.device)).toEqual(['hopperDist', 'frontDist'])
+    expect(on.colorSensors?.map((d) => d.device)).toEqual(['hopperColor'])
+    expect(layer.count).toBe(world.elementSnapshot()!.length)
+
+    const dist = reading('dist', layer)!
+    const front = reading('front', layer)!
+    const color = reading('cs', layer)!
+    if (dist.kind !== 'distance' || front.kind !== 'distance' || color.kind !== 'color')
+      throw new Error('sensor')
+    // 섀시 센서는 바퀴가 있는 세계의 시작 자세 틀에서도 인스펙터와 정확히 같다
+    expect(inputs.hopperDist.distance).toBe(dist.reading.distance)
+    expect(inputs.frontDist.distance).toBe(front.reading.distance)
+    expect(dist.reading.surface?.kind).toBe('ball')
+    expect(dist.reading.distance!).toBeGreaterThan(0.05)
+    expect(dist.reading.distance!).toBeLessThan(0.06)
+    for (const key of ['red', 'green', 'blue', 'proximity'] as const)
+      expect(inputs.hopperColor[key], key).toBe(color.reading[key])
+    expect(color.reading.surface?.kind).toBe('ball')
+    expect(color.reading.proximity).toBeGreaterThan(200)
+
+    // 공을 끈 실행: 같은 장면이 6c 전 값이다(바구니 센서는 관중석 벽, 컬러는 배경에 가깝다)
+    const offField: PlayRunField = { ...FIELD, gameElements: false }
+    const off = new PhysicsWorld(reparse(build(objects, offField).spec!))
+    const offInputs = off.step(0, {}) as Record<string, Record<string, unknown>>
+    for (const [id, device] of [
+      ['dist', 'hopperDist'],
+      ['front', 'frontDist']
+    ] as const) {
+      const none = reading(id, null)!
+      if (none.kind !== 'distance') throw new Error('sensor')
+      expect(offInputs[device].distance, device).toBe(none.reading.distance)
+    }
+    expect(offInputs.hopperDist.distance as number).toBeGreaterThan(0.5)
+    expect(offInputs.hopperColor.proximity as number).toBeLessThan(
+      (inputs.hopperColor.proximity as number) / 5
+    )
+
+    // 몇 틱 돌려도 센서 값이 유한하고 월드 오류가 없다(인테이크를 돌리지 않아 공은 그대로). 틱 입력은 바뀐 키만이라 합쳐서 본다
+    const notices: ReturnType<PhysicsWorld['drainNotices']> = []
+    const merged: Record<string, Record<string, unknown>> = {}
+    for (let k = 1; k < 100; k++) {
+      const tick = world.step(k * TICK, {}) as Record<string, Record<string, unknown>>
+      for (const [device, values] of Object.entries(tick))
+        merged[device] = { ...merged[device], ...values }
+      notices.push(...world.drainNotices())
+    }
+    for (const device of ['hopperColor', 'hopperDist', 'frontDist'])
+      for (const value of Object.values(merged[device] ?? {}))
+        expect(value === null || Number.isFinite(value as number), device).toBe(true)
+    expect(notices.filter((n) => n.code === 'worldError')).toEqual([])
+  })
 })
