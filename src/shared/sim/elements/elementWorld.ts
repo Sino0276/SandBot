@@ -1076,7 +1076,8 @@ export class ElementWorld {
 
   tickState(): ElementTickState {
     const flags = new Uint8Array(this.count)
-    for (let i = 0; i < this.count; i++) flags[i] = (this.asleep[i] ? 1 : 0) | (this.out[i] ? 2 : 0)
+    for (let i = 0; i < this.count; i++)
+      flags[i] = (this.asleep[i] ? ELEMENT_FLAG_ASLEEP : 0) | (this.out[i] ? ELEMENT_FLAG_OUT : 0)
     return {
       count: this.count,
       centers: Float64Array.from(this.pos),

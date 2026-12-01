@@ -267,6 +267,25 @@ describe('바탕 면과의 순서(엄격히 가까울 때만 공)', () => {
     expect(ball.surface).toMatchObject({ kind: 'ball', index: 0 })
   })
 
+  it('벽 판과 t가 같으면 벽(반폭 2 m, 판 안쪽 면 = 반폭, 공 t = 2 m)', () => {
+    const none = resolveSeason('none')
+    const field = ballField({ perimeter: { ...none.perimeter, innerHalf: 2, panelInset: 0 } })
+    const origin = { x: 0, y: 0, z: 0.1 }
+    const base = caster(field).cast(origin, X, 2.5) as RayHit
+    expect(base.surface).toMatchObject({ kind: 'panel' })
+    expect(base.t).toBe(2)
+    // 중심 2.25, 반지름 0.25: 들어가는 점이 정확히 x = 2
+    const tie = ballLayer([{ x: 2.25, y: 0, z: 0.1, r: 0.25 }])
+    const hit = castWith(tie, origin, X, 2.5, field) as RayHit
+    expect(hit.t).toBe(2)
+    expect(hit.surface).toMatchObject({ kind: 'panel' })
+    // 아주 조금이라도 가까우면 공
+    const closer = ballLayer([{ x: 2.2499, y: 0, z: 0.1, r: 0.25 }])
+    expect((castWith(closer, origin, X, 2.5, field) as RayHit).surface).toMatchObject({
+      kind: 'ball'
+    })
+  })
+
   it('벽 판 앞의 공은 공, 벽 뒤(판 너머)의 공은 보이지 않고 벽이 맞는다', () => {
     const field = ballField()
     const wall = field.perimeter.innerHalf + field.perimeter.panelInset

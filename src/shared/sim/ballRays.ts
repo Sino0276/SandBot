@@ -1,3 +1,4 @@
+import { ELEMENT_FLAG_OUT } from './elements/gameState'
 import {
   MIN_RAY_T,
   wallNormal,
@@ -24,8 +25,8 @@ export type BallRays = {
   readonly flags: Uint8Array
 }
 
-// flags의 비트(gameState.ts 표식과 같다)
-const FLAG_OUT = 2
+// flags의 비트 2: 필드 밖(보이지 않음). gameState.ts 표식과 같은 상수다
+const FLAG_OUT = ELEMENT_FLAG_OUT
 
 // 단위 방향과 법선의 내적이 이보다 작으면 이 값으로 둔다(스치는 광선이 cos 0, 곧 신호 0이 되지 않게) [가정: 최소 입사 코사인.
 // 거리 센서 신호 s = w·ρ·cos τ/t²가 0이면 맞은 면이 사라진 것과 같다. 1e-12는 각 1e-12 rad이라 값에는 영향이 없다]
