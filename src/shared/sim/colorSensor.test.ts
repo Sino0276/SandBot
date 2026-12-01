@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withBalls } from './ballRays'
 import {
   COLOR_BACKGROUND_READING,
   COLOR_FOOTPRINT,
@@ -8,10 +9,12 @@ import {
   readColorSensor,
   type ColorReading
 } from './colorSensor'
+import { resolveElementType } from './elements/elementData'
 import { FieldRaycaster } from './fieldRaycast'
 import type { FieldMaterial, FieldSpec } from './seasons/fieldSpec'
 import { resolveSeason } from './seasons/seasons'
-import { aimedPose, DEG, emptyField } from './testkit'
+import { aimedPose, ballLayer, DEG, emptyBallField, emptyField, sensedBox } from './testkit'
+import type { SimElementKind } from './worldSpec'
 
 // REV Color Sensor V3 모델(4c, spec-4c §1.5 시험 A12–A14·A7·A23). 기대 정수는 부록 A(s4c2/ctab.py, Python)와 같다.
 
@@ -167,5 +170,112 @@ describe('컬러 센서 모델', () => {
       expect(r.proximity).toBeLessThanOrEqual(2047)
       for (const v of [r.red, r.green, r.blue]) expect(v).toBeLessThanOrEqual(65535)
     }
+  })
+})
+
+// 6c: 공 층을 얹은 컬러 센서 값(조사 map6c-out/map_rays.json 사실 7). 센서는 원점에서 위(+z)를 보고 공은 그 위에 있다.
+describe('컬러 센서가 보는 공(6c)', () => {
+  const POLLEN = resolveElementType(BIOBUZZ, 'pollen') as NonNullable<
+    ReturnType<typeof resolveElementType>
+  >
+  const R = POLLEN.radius
+  const F = emptyBallField()
+  const caster = (field = F): FieldRaycaster => new FieldRaycaster(field)
+  const one = (cx: number, cy = 0, cz = 0.6) => ballLayer([{ x: cx, y: cy, z: cz }])
+  const sensor = aimedPose({ x: 0, y: 0, z: 0 }, 0, 90 * DEG)
+
+  it('정면 평면 POLLEN과 3 cm까지 같고(1·2·3 cm의 조사 값) 4 cm에서 절벽', () => {
+    const pollenMaterial = POLLEN.material
+    const expected: Record<number, number[]> = {
+      0.01: [1580, 1430, 134, 1584],
+      0.02: [754, 682, 64, 652],
+      0.03: [534, 484, 45, 394]
+    }
+    for (const d of [0.01, 0.02, 0.03]) {
+      const ball = readColorSensor(withBalls(caster(), F, one(0, 0, R + d)), sensor)
+      // 같은 재질의 넓은 판(면이 센서에서 d 위)
+      const plateField = emptyBallField({
+        structures: [sensedBox({ x: 0, y: 0, z: d + 0.5 }, { x: 4, y: 4, z: 1 }, 0, pollenMaterial)]
+      })
+      const plate = readColorSensor(new FieldRaycaster(plateField), sensor)
+      expect(values(ball)).toEqual(values(plate))
+      expect(values(ball)).toEqual(expected[d])
+      expect(ball.surface).toMatchObject({ kind: 'ball' })
+      expect(ball.distance).toBeCloseTo(d, 12)
+    }
+    // 4 cm: 바깥 여섯 광선이 공을 빗나가 배경(0.2)만 더해져 판보다 훨씬 어둡다(알려진 절벽: 간격 > 0.94·r = 3.35 cm)
+    const d = 0.04
+    const ball = readColorSensor(withBalls(caster(), F, one(0, 0, R + d)), sensor)
+    const plateField = emptyBallField({
+      structures: [sensedBox({ x: 0, y: 0, z: d + 0.5 }, { x: 4, y: 4, z: 1 }, 0, pollenMaterial)]
+    })
+    const plate = readColorSensor(new FieldRaycaster(plateField), sensor)
+    expect(ball.footprint.filter((t) => t !== null)).toHaveLength(1)
+    expect(plate.footprint.filter((t) => t !== null)).toHaveLength(7)
+    expect(values(ball)).toEqual([117, 115, 43, 63])
+    expect(ball.proximity).toBeLessThan(plate.proximity / 3)
+    expect(ball.red).toBeLessThan(plate.red / 2)
+  })
+
+  it('축이 빗나가면 공 가장자리가 발자국에 닿아도 배경값(4c 규칙 유지)', () => {
+    // 공 가장자리가 센서 위 2 cm: 축은 3.65 cm 옆으로 빗나가고 기울어진 발자국 광선은 공을 스칠 수 있다
+    const reading = readColorSensor(withBalls(caster(), F, one(R + 0.001, 0, 0.02 + R)), sensor)
+    expect(values(reading)).toEqual([79, 85, 55, 27])
+    expect(reading.surface).toBeNull()
+    expect(reading).toStrictEqual(readColorSensor(caster(), sensor))
+  })
+
+  it('색조 순서: POLLEN 노랑, 빨강 NECTAR 빨강, 파랑 NECTAR 파랑(1·2 cm), 타일은 채도 0', () => {
+    // 드라이버 보정(red × 1.07, blue × 1.55)을 적용한 HSV 색조(°)
+    const hue = (c: ColorReading): number => {
+      const r = Math.min(65535, c.red * 1.07)
+      const g = c.green
+      const b = Math.min(65535, c.blue * 1.55)
+      const top = Math.max(r, g, b)
+      const bottom = Math.min(r, g, b)
+      if (top === bottom) return 0
+      const delta = top - bottom
+      let h: number
+      if (top === r) h = ((g - b) / delta) % 6
+      else if (top === g) h = (b - r) / delta + 2
+      else h = (r - g) / delta + 4
+      return (h * 60 + 360) % 360
+    }
+    const read = (kind: SimElementKind, d: number): ColorReading => {
+      const type = resolveElementType(BIOBUZZ, kind) as typeof POLLEN
+      return readColorSensor(
+        withBalls(caster(), F, ballLayer([{ x: 0, y: 0, z: type.radius + d, kind }])),
+        sensor
+      )
+    }
+    for (const d of [0.01, 0.02]) {
+      const pollen = hue(read('pollen', d))
+      expect(pollen).toBeGreaterThan(30)
+      expect(pollen).toBeLessThan(70)
+      const red = hue(read('nectarRed', d))
+      expect(red < 20 || red > 340).toBe(true)
+      const blue = hue(read('nectarBlue', d))
+      expect(blue).toBeGreaterThan(200)
+      expect(blue).toBeLessThan(250)
+      // 근접(PS)은 물체 없음(27)보다 크다
+      for (const kind of ['pollen', 'nectarRed', 'nectarBlue'] as const)
+        expect(read(kind, d).proximity).toBeGreaterThan(27)
+    }
+    // 타일(회색)은 채도가 낮아 세 채널이 드라이버 보정 뒤 거의 같다
+    const tile = down(BIOBUZZ, 0.3, 0.3, 0.02)
+    const spread = (c: ColorReading): number => {
+      const r = c.red * 1.07
+      const b = c.blue * 1.55
+      return (Math.max(r, c.green, b) - Math.min(r, c.green, b)) / Math.max(r, c.green, b)
+    }
+    expect(spread(tile)).toBeLessThan(0.15)
+    expect(spread(read('pollen', 0.02))).toBeGreaterThan(0.5)
+  })
+
+  it('원점이 공 안(눌림)이면 닿음: 근접이 포화하고 공이 맞은 면이다', () => {
+    // 센서가 공 표면 2 mm 안: 닿음(t = MIN_RAY_T)이라 d는 0.25 in로 자른다
+    const pressed = readColorSensor(withBalls(caster(), F, one(0, 0, R - 0.002)), sensor)
+    expect(pressed.proximity).toBe(2047)
+    expect(pressed.surface).toMatchObject({ kind: 'ball' })
   })
 })
