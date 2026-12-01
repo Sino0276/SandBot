@@ -6,6 +6,7 @@
 // XML의 cx·cy가 이 좌표)이고, 세계 입력 tags의 꼭짓점은 apriltag 3 좌표(왼쪽 위 픽셀의 왼쪽 위 모서리가 (0, 0))라 OpenCV
 // 좌표 + APRILTAG_PIXEL_ORIGIN이다.
 
+import { ballBlocks, type BallRays } from './ballRays'
 import { trueIntrinsics, type CameraModelId } from './cameraData'
 import { raycasterFor, type FieldRaycaster } from './fieldRaycast'
 import type { SensorPose } from './sensorFrame'
@@ -242,13 +243,16 @@ export class FieldVision {
   // 카메라 필드 자세(센서 틀)와 해상도·데시메이션으로 모든 태그를 판정한다(id 오름차순, 보이지 않는 것도 rejection으로).
   // 판정 순서(처음 실패한 것이 rejection): behind → facingAway → outOfFrame → grazing → tooSmall → occluded
   // hive(6b): 움직이는 HIVE의 지금 몸체 각 [빨강, 파랑](rad). 없거나 null이면 생성자의 HIVE 상태 그대로다
+  // balls(6c, spec-6c §2): 가림에 더하는 경기 요소 공 층(불투명 구, 필드 밖 공은 뺌, 렌즈가 안인 공은 무시). 없거나 null이면
+  // 가림 판정이 그대로다(같은 코드 길, 같은 결과)
   observe(
     pose: SensorPose,
     model: CameraModelId,
     width: number,
     height: number,
     decimation: number,
-    hive: readonly [number, number] | null = null
+    hive: readonly [number, number] | null = null,
+    balls: BallRays | null = null
   ): TagObservation[] {
     const k = this.lens(model, width, height)
     const o = pose.origin
@@ -337,7 +341,10 @@ export class FieldVision {
         const v = { x: s.x - o.x, y: s.y - o.y, z: s.z - o.z }
         const length = Math.hypot(v.x, v.y, v.z)
         const dir = { x: v.x / length, y: v.y / length, z: v.z / length }
-        return this.caster.blocked(o, dir, length - OCCLUSION_END_MARGIN, 'occludes')
+        return (
+          this.caster.blocked(o, dir, length - OCCLUSION_END_MARGIN, 'occludes') ||
+          ballBlocks(balls, o, dir, length - OCCLUSION_END_MARGIN)
+        )
       })
       if (occluded) {
         reject('occluded', corners, shortSide)

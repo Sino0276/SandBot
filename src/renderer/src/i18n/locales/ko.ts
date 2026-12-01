@@ -1517,6 +1517,12 @@ const ko = {
         tape: '{{alliance}} {{name}}',
         rail: '{{wall}} 레일',
         panel: '{{wall}} 투명판',
+        // 경기 요소 공(6c, ballRays.ts SurfaceRef 'ball')
+        balls: {
+          pollen: 'POLLEN',
+          nectarRed: '빨강 NECTAR',
+          nectarBlue: '파랑 NECTAR'
+        },
         alliances: {
           red: '빨강',
           blue: '파랑'

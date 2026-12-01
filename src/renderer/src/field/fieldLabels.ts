@@ -89,5 +89,7 @@ export function sensorSurfaceLabel(spec: FieldSpec, surface: SurfaceRef, t: TFun
       const structure = spec.structures[surface.index]
       return structure ? tt(structureLabelKey(structure.key)) : ''
     }
+    case 'ball':
+      return tt(`hardware.sensorReading.surfaces.balls.${surface.element}`)
   }
 }

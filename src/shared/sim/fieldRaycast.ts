@@ -1,6 +1,6 @@
 import { rotationMatrix } from './seasons/fieldGeometry'
 import type { FieldMaterial, FieldShape, FieldSpec, FieldStructure } from './seasons/fieldSpec'
-import type { Vec3 } from './worldSpec'
+import type { SimElementKind, Vec3 } from './worldSpec'
 
 // 필드 기본형 광선(spec-4c §1.3, synthesis §4.5·§4.6, 순수·결정적, 배열 순서만 쓴다). 거리·컬러 센서(4c)와 4d 카메라
 // 가림이 같이 쓴다. 바닥(타일 윗면 z = 0, 테이프 재질) → 벽(+x, −x, +y, −y: 레일·투명판 헤이즈) → 구조물(sensed이고
@@ -23,6 +23,8 @@ export type SurfaceRef =
   | { kind: 'panel'; wall: WallSide }
   // FieldSpec.structures 순번
   | { kind: 'structure'; index: number }
+  // 경기 요소 공(6c, ballRays.ts withBalls): 공 번호와 종류(라벨이 층 없이 이름을 만들 수 있게)
+  | { kind: 'ball'; index: number; element: SimElementKind }
 
 export type RayHit = {
   // 교차 거리(m, ≥ MIN_RAY_T)
@@ -53,6 +55,17 @@ export type BlockFlag = 'sensed' | 'occludes'
 // 이 모듈의 값을 import하므로 순환을 피해 여기서 같은 식으로 다시 만든다(rangeSensor.test.ts가 같음을 확인한다)
 export const MIRROR_HALF_ANGLE = 12.5 * (Math.PI / 180)
 
+// 거울 반환 후보(panelMirrors): 벽, 축과 바깥 법선의 각(rad), 판 안쪽 면까지 수직 거리(m)
+export type PanelMirror = { wall: WallSide; distance: number; angle: number }
+
+// 센서·카메라 모델이 쓰는 광선 도구(6c). FieldRaycaster가 구현하고, 공 층을 얹은 합성 캐스터(ballRays.ts withBalls)도 같은 꼴이라
+// readRangeSensor·readColorSensor가 그대로 받는다
+export interface RayCaster {
+  cast(origin: Vec3, dir: Vec3, maxT: number): RayHit | null
+  blocked(origin: Vec3, dir: Vec3, maxT: number, flag: BlockFlag): boolean
+  panelMirrors(origin: Vec3, axis: Vec3): PanelMirror[]
+}
+
 // 방향 성분이 이보다 작으면 그 축과 나란하다고 본다(slab·벽·원기둥 옆면). 단위 방향의 성분이라 1e-12는 각 1e-12 rad이고,
 // 그때 교차 거리는 1e12 m 넘게 멀어 MAX_RAY_RANGE 밖이다 [가정: 나란함 문턱]
 const PARALLEL = 1e-12
@@ -68,6 +81,13 @@ const WALLS: readonly Wall[] = [
   { side: 'plusY', normal: { x: 0, y: 1, z: 0 }, along: 'x' },
   { side: 'minusY', normal: { x: 0, y: -1, z: 0 }, along: 'x' }
 ]
+
+// 벽 바깥 법선(필드 축). 공 층의 거울 가림(ballRays.ts)이 panelMirrors 후보의 수선을 만들 때 쓴다
+export function wallNormal(side: WallSide): Vec3 {
+  const wall = WALLS.find((w) => w.side === side)
+  // WallSide는 닫힌 합집합이라 늘 찾는다
+  return wall ? wall.normal : WALLS[0].normal
+}
 
 const HAZE_RGB: readonly [number, number, number] = Object.freeze([
   PANEL_HAZE,
@@ -212,7 +232,7 @@ function cylinderInside(o: Vec3, half: Vec3): Inside {
   return best
 }
 
-export class FieldRaycaster {
+export class FieldRaycaster implements RayCaster {
   readonly field: FieldSpec
   private readonly innerHalf: number
   private readonly panelInner: number
@@ -292,8 +312,8 @@ export class FieldRaycaster {
 
   // 벽 투명판 거울 반환 후보(벽 순서 +x, −x, +y, −y): 축과 바깥 법선의 각 angle(≤ 12.5°), 판 안쪽 면까지 수직
   // 거리 distance(0 < D ≤ MAX_RAY_RANGE), 수선의 발이 판 구간·이음 밖이고 sensed 구조물이 수선을 가리지 않는 것
-  panelMirrors(origin: Vec3, axis: Vec3): { wall: WallSide; distance: number; angle: number }[] {
-    const out: { wall: WallSide; distance: number; angle: number }[] = []
+  panelMirrors(origin: Vec3, axis: Vec3): PanelMirror[] {
+    const out: PanelMirror[] = []
     for (const wall of WALLS) {
       const n = wall.normal
       const angle = Math.acos(Math.max(-1, Math.min(1, dot(axis, n))))

@@ -1514,6 +1514,11 @@ const en: Messages = {
         tape: '{{alliance}} {{name}}',
         rail: '{{wall}} rail',
         panel: '{{wall}} clear panel',
+        balls: {
+          pollen: 'POLLEN',
+          nectarRed: 'Red NECTAR',
+          nectarBlue: 'Blue NECTAR'
+        },
         alliances: {
           red: 'Red',
           blue: 'Blue'

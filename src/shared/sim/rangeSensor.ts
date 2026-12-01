@@ -1,4 +1,4 @@
-import { MAX_RAY_RANGE, MIN_RAY_T, type FieldRaycaster, type SurfaceRef } from './fieldRaycast'
+import { MAX_RAY_RANGE, MIN_RAY_T, type RayCaster, type SurfaceRef } from './fieldRaycast'
 import { sensorAxis, type SensorPose } from './sensorFrame'
 import { noiseGaussian, noiseUniform } from './sensorNoise'
 import type { Vec3 } from './worldSpec'
@@ -145,6 +145,7 @@ function surfaceKey(surface: SurfaceRef): string {
       return 'floor'
     case 'tape':
     case 'structure':
+    case 'ball':
       return `${surface.kind}:${surface.index}`
     case 'rail':
     case 'panel':
@@ -153,7 +154,7 @@ function surfaceKey(surface: SurfaceRef): string {
 }
 
 export function readRangeSensor(
-  caster: FieldRaycaster,
+  caster: RayCaster,
   pose: SensorPose,
   noise?: RangeNoise
 ): RangeReading {
