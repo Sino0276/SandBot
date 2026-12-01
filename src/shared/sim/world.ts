@@ -1,7 +1,7 @@
 import type { SimNoticeCode } from '../play'
 import type { DeviceValues } from '../sidecarProtocol'
-import { compose, inverse, twistBetween, wrapAngle, type Twist } from './drivetrain'
 import type { BallRays } from './ballRays'
+import { compose, inverse, twistBetween, wrapAngle, type Twist } from './drivetrain'
 import {
   DcGearMotor,
   DEFAULT_POSITION_PIDF,
