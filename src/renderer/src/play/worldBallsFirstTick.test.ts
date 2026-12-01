@@ -495,6 +495,49 @@ describe('6c 통합 (c): 경기 요소를 끄거나 시즌에 공이 없으면 6
   })
 })
 
+// ---- 한계: FLOWER 안의 공은 봉투 상자에 가려 밖의 센서에는 보이지 않는다(spec-6c §0) ----
+
+describe('6c 통합: FLOWER 안 POLLEN은 밖 센서에 보이지 않고 상자 안 센서에는 보인다', () => {
+  // 빨강 벽 FLOWER(`<3>`): 봉투 상자 X [0.5187, 0.6697] × Y [−1.7929, −1.667] × Z [0, 0.575], 안의 POLLEN 기둥은 (0.5942, −1.7283)에서
+  // 높이 3.55·10.7·17.8·24.9 cm. 로봇 R은 원점·요 0이라 로봇 좌표 = 필드 좌표다
+  const objects: SceneObjects = {
+    R: robot([0, 0, 0]),
+    // 상자 밖(안쪽 +Y 방향 36 cm)에서 −Y로 둘째 공 높이를 본다
+    outside: sensorPart('outside', 'R', [0.5942, -1.3, 0.1066], 'distanceSensor', 'outside', {
+      aimYaw: -Math.PI / 2
+    }),
+    // 상자 안(−Y 면에서 8 mm 안, 하우징 앞면은 1 cm 더 안)에서 같은 방향: 광선은 자기가 들어 있는 상자에 막히지 않고 공 앞면을 본다
+    inside: sensorPart('inside', 'R', [0.5942, -1.675, 0.1066], 'distanceSensor', 'inside', {
+      aimYaw: -Math.PI / 2
+    })
+  }
+
+  it('밖 센서의 값은 공이 있어도 없어도 같고 맞은 면이 FLOWER 상자다. 안 센서는 공 앞면을 본다(첫 틱 = 인스펙터)', () => {
+    const on = firstTick(objects, { elements: true })
+    const off = firstTick(objects, { elements: false })
+    const layer = ballLayerFor(objects, 'R', layerOptions())!
+    const outside = inspector(objects, 'outside', { balls: layer })
+    const outsideNone = inspector(objects, 'outside')
+    if (outside.kind !== 'distance' || outsideNone.kind !== 'distance') throw new Error('sensor')
+    expect(outside.reading).toEqual(outsideNone.reading)
+    expect(outside.reading.surface?.kind).toBe('structure')
+    expectSameDistance('outside', on.inputs.outside, outside, true)
+    expect(on.inputs.outside).toEqual(off.inputs.outside)
+
+    const inside = inspector(objects, 'inside', { balls: layer })
+    expect(inside.kind === 'distance' && inside.reading.surface?.kind).toBe('ball')
+    expectSameDistance('inside', on.inputs.inside, inside, true)
+    // 공 앞면은 하우징 앞면(피벗 1 cm 앞) 앞 0.8 cm(0.0078 m)
+    expect(distanceOf(inside)!).toBeGreaterThan(0.005)
+    expect(distanceOf(inside)!).toBeLessThan(0.012)
+    // 끄면 안 센서는 상자 밖의 먼 곳(필드 벽 안쪽 면)을 본다(상자 안 광선은 자기 상자에 막히지 않는다)
+    expectSameDistance('inside', off.inputs.inside, inspector(objects, 'inside'), true)
+    expect(distanceOf(inside)!).toBeLessThan(
+      (off.inputs.inside as { distance: number | null }).distance ?? Infinity
+    )
+  })
+})
+
 // ---- (d) HIVE 시작 상태: 위로 향한 CELL의 NECTAR만 바뀐다 ----
 
 // 로봇 R이 필드 중앙(HIVE 사이)에 서 있고 센서가 CELL의 NECTAR 높이(z 1.2663)를 본다(센서 장착 높이는 시험이 정한다: 센서 모델은
