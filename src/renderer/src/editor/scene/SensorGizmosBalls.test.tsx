@@ -18,9 +18,11 @@ import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
 import { sensorPoseFromMatrix, type SensorPose } from '../../../../shared/sim/sensorFrame'
 import { usePlayStore } from '../../play/playStore'
 import { ballLayerFor } from '../../play/worldElements'
+import { defaultJoint } from '../../scene/joint'
 import type { SceneObject, SceneObjects, Vec3 } from '../../scene/model'
 import { useSceneStore } from '../../scene/sceneStore'
 import { useEditorStore } from '../editorStore'
+import { clearJointPreview, setJointPreview } from '../joint/jointPreviewStore'
 import { useSceneVisibilityStore } from '../sceneVisibility'
 import { installR3f, openHarness, type GizmoHarness } from './gizmoTestkit'
 import SensorGizmos from './SensorGizmos'
@@ -239,5 +241,81 @@ describe('씬 뷰 센서 기즈모 + 진짜 광선: 공이 값에 보이는 장�
           object.material.color.getHexString() === SENSOR_WARNING_COLOR.slice(1)
       )
     expect(warnings).toHaveLength(0)
+  })
+})
+
+// 관절 미리보기 슬라이더(문서를 바꾸지 않는 보기 상태): 리프트(직선 관절 +Z)를 올리면 그 하위의 센서와 자리가 함께 움직이고 기즈모가 그 자세를 따른다.
+// 인스펙터 값 줄은 미리보기를 보지 않는다(편집 자세 q = 0)
+describe('센서 기즈모 + 진짜 광선: 관절 미리보기가 센서와 하위 Preload Slot을 옮긴다', () => {
+  const LIFT: SceneObjects = {
+    bot: SCENE.bot,
+    lift: {
+      id: 'lift',
+      name: 'Lift',
+      kind: 'group',
+      parentId: 'bot',
+      transform: { position: [0.1, 0, 0.05], rotation: [0, 0, 0] },
+      joint: { ...defaultJoint('prismatic'), axis: 'z' }
+    },
+    // 리프트 하위 센서(로봇 좌표 (0.2, −0.3, 0.12), +X)가 섀시 자리 공(앞 10 cm)을 본다
+    onLift: {
+      ...part('onLift', [0.1, -0.3, 0.07], {
+        id: 'd1',
+        type: 'distanceSensor',
+        name: 'onLift',
+        hub: 'controlHub',
+        port: 1,
+        props: { aimYaw: 0, aimPitch: 0 }
+      }),
+      parentId: 'lift'
+    },
+    chassisBall: slot('chassisBall', [0.2 + GAP + POLLEN_R, -0.3, 0.12]),
+    // 섀시 센서(로봇 좌표 (0.2, 0.3, 0.12), +X)가 리프트 하위 자리 공(앞 10 cm)을 본다
+    onChassis: part('onChassis', [0.2, 0.3, 0.12], {
+      id: 'd2',
+      type: 'distanceSensor',
+      name: 'onChassis',
+      hub: 'controlHub',
+      port: 2,
+      props: { aimYaw: 0, aimPitch: 0 }
+    }),
+    liftBall: { ...slot('liftBall', [0.1 + GAP + POLLEN_R, 0.3, 0.07]), parentId: 'lift' }
+  }
+  const ORIGIN_LIFT = { x: 1.4, y: -0.3, z: 0.12 }
+  const ORIGIN_CHASSIS = { x: 1.4, y: 0.3, z: 0.12 }
+  // 그려진 선분 꼭짓점 가운데 y가 그 센서 줄(±1 mm)에 있고 z가 그 높이인 것의 가장 먼 x
+  const reachOf = (line: { y: number; z: number }): number =>
+    Math.max(
+      ...kit.drawn().flatMap((object) =>
+        kit
+          .vertices(object)
+          .filter(([, y, z]) => near(y, line.y, 1e-6) && near(z, line.z, 1e-6))
+          .map(([x]) => x)
+      )
+    )
+
+  it('미리보기 전: 두 센서 모두 공 앞면에서 끝난다. 리프트를 올리면 하위 센서는 공을 놓치고 섀시 센서는 올라간 공을 놓친다', async () => {
+    useSceneStore.setState({ objects: LIFT, field: { season: 'biobuzz' } })
+    await kit.render(<SensorGizmos />)
+    await select('bot')
+    expect(reachOf(ORIGIN_LIFT)).toBeCloseTo(ORIGIN_LIFT.x + GAP, 5)
+    expect(reachOf(ORIGIN_CHASSIS)).toBeCloseTo(ORIGIN_CHASSIS.x + GAP, 5)
+
+    // 리프트를 0.15 m 올린다: 하위 센서(z 0.27)는 섀시 공(z 0.12, 반지름 3.55 cm)을 지나치고, 섀시 센서(z 0.12)는 올라간 공(z 0.27)을 지나친다
+    await act(async () => {
+      setJointPreview('lift', 0.15)
+    })
+    // 센서 줄의 z는 센서가 움직인 높이(섀시 센서는 그대로)
+    expect(reachOf({ y: ORIGIN_LIFT.y, z: ORIGIN_LIFT.z + 0.15 })).toBeGreaterThan(
+      ORIGIN_LIFT.x + GAP + 0.2
+    )
+    expect(reachOf(ORIGIN_CHASSIS)).toBeGreaterThan(ORIGIN_CHASSIS.x + GAP + 0.2)
+
+    // 미리보기를 지우면 편집 자세로 돌아가 다시 공 앞면에서 끝난다
+    await act(async () => {
+      clearJointPreview('lift')
+    })
+    expect(reachOf(ORIGIN_LIFT)).toBeCloseTo(ORIGIN_LIFT.x + GAP, 5)
+    expect(reachOf(ORIGIN_CHASSIS)).toBeCloseTo(ORIGIN_CHASSIS.x + GAP, 5)
   })
 })

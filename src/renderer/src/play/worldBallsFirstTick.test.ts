@@ -398,6 +398,43 @@ describe('6c 통합 (b): 프리로드 호퍼 안 컬러 센서가 POLLEN을 본�
 
 // ---- (c) 경기 요소를 끄거나 공이 없는 시즌 ----
 
+describe('6c 통합: 층에 들어가는 자리 = 세계 설명에 들어가는 자리(끈 자리·바닥 아래·한도 밖)', () => {
+  it('끈 자리와 바닥 아래 자리는 빠지고 켠 자리는 4개까지만(뒤 자리가 대신 들어오지 않는다): 층 = 시뮬레이터 첫 틱의 공', () => {
+    const at = (x: number, z: number): Vec3 => [x, 0.1 * x, z]
+    const objects: SceneObjects = {
+      R: robot([-0.4, 0.3, 0], 0.4),
+      s0: slot('s0', 'R', at(0.1, 0.2)),
+      s1: {
+        ...slot('s1', 'R', at(0.2, 0.2)),
+        preload: { kind: 'pollen', center: [0, 0, 0], enabled: false }
+      },
+      s2: slot('s2', 'R', at(0.3, 0.005)),
+      s3: slot('s3', 'R', at(0.4, 0.2)),
+      s4: slot('s4', 'R', at(0.5, 0.2)),
+      s5: slot('s5', 'R', at(0.6, 0.2)),
+      s6: slot('s6', 'R', at(0.7, 0.2))
+    }
+    const preloads = robotPreloads(objects, 'R', BIOBUZZ)
+    expect([...preloads.exclusions]).toEqual([
+      ['s1', 'disabled'],
+      ['s2', 'belowFloor'],
+      ['s5', 'tooMany'],
+      ['s6', 'tooMany']
+    ])
+    expect(preloads.slots.map((entry) => entry.objectId)).toEqual(['s0', 's3', 's4'])
+    const on = firstTick(objects, { elements: true })
+    const layer = ballLayerFor(objects, 'R', layerOptions())!
+    const sim = on.world.elementSnapshot()!
+    expect(sim).toHaveLength(33)
+    expect(layer.count).toBe(33)
+    sim.forEach((ball, i) => {
+      expect(layer.centers[3 * i]).toBe(ball.position.x)
+      expect(layer.centers[3 * i + 1]).toBe(ball.position.y)
+      expect(layer.centers[3 * i + 2]).toBe(ball.position.z)
+    })
+  })
+})
+
 describe('6c 통합 (c): 경기 요소를 끄거나 시즌에 공이 없으면 6c 전 값 그대로다', () => {
   const scenes: [string, SceneObjects, string[]][] = [
     ['팀 Preload Slot 공 장면', ballScene(0), ['fd', 'liftFront', 'liftFront2']],

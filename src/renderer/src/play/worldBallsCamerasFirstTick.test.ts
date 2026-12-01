@@ -130,12 +130,32 @@ function reading(
 const visibleIds = (model: Extract<CameraReadingModel, { kind: 'camera' }>): number[] =>
   model.visible.flatMap((group) => group.ids).sort((a, b) => a - b)
 
-const layerFor = (objects: SceneObjects): BallRays | null =>
-  ballLayerFor(objects, 'robot', {
-    season: 'biobuzz',
-    hiveTipped: [false, false],
-    gameElements: true
-  })
+const layerFor = (
+  objects: SceneObjects,
+  hiveTipped: [boolean, boolean] = [false, false]
+): BallRays | null =>
+  ballLayerFor(objects, 'robot', { season: 'biobuzz', hiveTipped, gameElements: true })
+
+describe('6c 통합 (e): HIVE 시작 상태에 따른 태그와 위로 향한 CELL의 NECTAR', () => {
+  // 태그는 HIVE 몸체에 붙어 있어 시작 상태(넘어감)에 따라 자리가 바뀌고, CELL의 NECTAR 공도 옮겨진다. 첫 프레임의 tags는 시뮬레이터가
+  // 매 프레임 HIVE의 지금 각(잠든 채 시작 상태 각 그대로)으로 판정한 것이고 인스펙터 줄은 시작 상태의 정적 판정이다
+  const base = cameraBaseScene()
+  for (const hive of [
+    { red: 'start', blue: 'start' },
+    { red: 'tipped', blue: 'start' },
+    { red: 'start', blue: 'tipped' },
+    { red: 'tipped', blue: 'tipped' }
+  ] as const) {
+    it(`시작 상태 ${JSON.stringify(hive)}: 첫 프레임 tags = 인스펙터 줄(공 층 포함·없음 모두)`, () => {
+      const tipped: [boolean, boolean] = [hive.red === 'tipped', hive.blue === 'tipped']
+      const withBalls = reading(base, layerFor(base, tipped), tipped)
+      const without = reading(base, null, tipped)
+      expect(firstFrame(base, { elements: true, hive }).ids).toEqual(visibleIds(withBalls))
+      expect(firstFrame(base, { elements: false, hive }).ids).toEqual(visibleIds(without))
+      expect(firstFrame(base, { hive }).ids).toEqual(visibleIds(without))
+    })
+  }
+})
 
 describe('6c 통합 (e): 렌즈와 태그 사이의 Preload Slot 공이 태그를 가린다', () => {
   const base = cameraBaseScene()
