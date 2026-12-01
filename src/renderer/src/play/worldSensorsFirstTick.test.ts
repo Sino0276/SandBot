@@ -208,7 +208,7 @@ describe('4c 통합 I3·C9: 인스펙터 편집 자세 값 = 렌더러 → 메�
 
 // 6c: 센서·웹캠이 보는 공 층. 광선의 공 기하는 shared 쪽 시험이 맡고, 여기서는 렌더러 층 = 시뮬레이터 첫 틱의 공이고(그래서 같은 입력의
 // 인스펙터 값이 첫 틱 입력과 같다) 끄거나 시즌에 공이 없으면 6c 전과 같다는 것을 본다. 공이 실제로 값에 보이는 경우(Preload Slot 공이
-// 앞 거리 센서 앞에, 프리로드 호퍼 안 컬러 센서)는 shared 광선 구현을 합친 뒤 통합 시험이 맡는다.
+// 앞 거리 센서 앞에, 프리로드 호퍼 안 컬러 센서)는 진짜 광선으로 worldBallsFirstTick.test.ts가 맡는다.
 describe('6c 통합: 공 층과 첫 틱 입력', () => {
   const doc = { season: 'biobuzz' }
   const layerOf = (objects: SceneObjects, hive: HiveState): ReturnType<typeof ballLayerFor> =>

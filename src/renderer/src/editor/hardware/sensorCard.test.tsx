@@ -11,7 +11,7 @@ import { useUnitStore } from '../../units/unitStore'
 import ComponentCard from './ComponentCard'
 
 // 거리·컬러 센서 카드(spec-4c §1.9, C8·C10b): 조준 칸, 편집 자세 값 줄, 실행 중인 로봇의 조준 칸 배지. 값 줄의 숫자는
-// 광선 계산(A)이 정한다(스텁 동안은 물체 없음), 여기서는 줄이 있는지와 형식을 본다.
+// 광선 계산이 정하고(공이 보이는 값 줄은 아래 6c 절), 첫 두 시험은 줄이 있는지와 형식을 본다.
 
 // 단위 스토어는 불러올 때 localStorage를 읽는다(Node 테스트에는 없다)
 vi.hoisted(() => {

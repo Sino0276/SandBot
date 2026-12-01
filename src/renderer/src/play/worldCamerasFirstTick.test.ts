@@ -147,7 +147,7 @@ describe('4d C9 장면', () => {
 
 // 6c: 태그를 가리는 공 층. 가림의 기하는 shared 쪽 시험이 맡고, 여기서는 렌더러 층이 인스펙터 줄과 첫 프레임에 같이 들어가는지(같은
 // 입력이면 같은 보이는 태그), 끄거나 시즌에 공이 없으면 6c 전과 같은지를 본다. 공이 실제로 태그를 가리는 경우(렌즈 앞 Preload
-// Slot 공)는 shared 광선 구현을 합친 뒤 통합 시험이 맡는다.
+// Slot 공)는 진짜 광선으로 worldBallsCamerasFirstTick.test.ts가 맡는다.
 describe('6c 통합: 공 층과 첫 프레임', () => {
   const read = (balls: ReturnType<typeof ballLayerFor>): number[] => {
     const model = cameraReadingModel({

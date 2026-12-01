@@ -438,7 +438,7 @@ describe('sensorReadingModel', () => {
       }
     })
     expect(partial?.kind === 'color' && partial.tails).toEqual([{ key: 'selfHitPartial' }])
-    // 스텁 동안은 값이 없어 기본 reach다(통합 뒤에는 값의 거리)
+    // 거리가 없으면 기본 reach(1.2 m), 있으면 그 거리다
     expect(reaches[0] === 1.2 || reaches[0] > 0).toBe(true)
     expect(reaches[1] > 0).toBe(true)
   })
