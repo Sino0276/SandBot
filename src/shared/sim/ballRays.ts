@@ -25,7 +25,8 @@ export type BallRays = {
   readonly flags: Uint8Array
 }
 
-// flags의 비트 2: 필드 밖(보이지 않음). gameState.ts 표식과 같은 상수다
+// flags의 비트 2: 필드 밖(보이지 않음). gameState.ts 표식과 같은 상수다 [결정: 필드 밖 공은 광선·가림에 보이지 않고 잠든 공은 보인다.
+// 필드 밖 공은 물리·표시에서도 빠진 상태라 센서가 그것을 보면 화면과 값이 어긋난다. spec-6c §2.1]
 const FLAG_OUT = ELEMENT_FLAG_OUT
 
 // 단위 방향과 법선의 내적이 이보다 작으면 이 값으로 둔다(스치는 광선이 cos 0, 곧 신호 0이 되지 않게) [가정: 최소 입사 코사인.
@@ -63,7 +64,7 @@ function opticsOf(table: readonly KindOptics[], kind: SimElementKind): KindOptic
 
 // origin에서 단위 방향 dir로 (0, maxT) 안에 보이는 공이 있는지(any-hit 구간 검사). 필드 밖(flags 비트 2) 공은 뺀다(잠든 공은
 // 보인다). 원점이 공 안(또는 표면 위)이면 그 공은 가리지 않는다(상자와 같은 규칙: 광선은 자기가 들어 있는 것에 막히며 시작하지
-// 않는다). 종류는 보지 않는다(막는 데 재질이 필요 없다). 할당 없음. 4d 태그 가림과 합성 캐스터의 blocked·panelMirrors가 같이 쓴다
+// 않는다) [결정: spec-6c §1.3. 렌즈가 공 안인 웹캠은 그 공을 무시한다]. 종류는 보지 않는다(막는 데 재질이 필요 없다). 할당 없음. 4d 태그 가림과 합성 캐스터의 blocked·panelMirrors가 같이 쓴다
 export function ballBlocks(
   balls: BallRays | null | undefined,
   origin: Vec3,
@@ -108,8 +109,8 @@ class BallCaster implements RayCaster {
     private readonly optics: readonly KindOptics[]
   ) {}
 
-  // 바탕 결과와 공의 가장 가까운 교차를 비교한다(spec-6c §1.2). 공은 바탕보다 엄격하게 가까울 때만 바꾸고(같으면 정적 면),
-  // 공끼리는 가장 가까운 것(같으면 낮은 번호)
+  // 바탕 결과와 공의 가장 가까운 교차를 비교한다(spec-6c §1.2). 공은 바탕보다 엄격하게 가까울 때만 바꾸고(같으면 정적 면:
+  // 바닥에 놓인 공과 바닥 높이 원점이 같은 t에 닿으면 바닥을 본다), 공끼리는 가장 가까운 것(같으면 낮은 번호) [결정: spec-6c §1.2 5·6]
   cast(origin: Vec3, dir: Vec3, maxT: number): RayHit | null {
     const base = this.base.cast(origin, dir, maxT)
     const { count, centers, radii, kinds, flags } = this.balls
@@ -146,6 +147,8 @@ class BallCaster implements RayCaster {
       } else {
         // 원점이 공 안(q ≤ 0, 비유한 값은 건너뛴다): 공 중심 쪽을 보는 광선만(b < 0), 깊이가 심 깊이 안일 때만 "닿음"으로
         // MIN_RAY_T에 맞는다. 더 깊으면 그 공을 무시한다(구조물의 solidHit 규칙과 같은 쪽: 걸친 시작을 밀어내지 않는다)
+        // [결정: spec-6c §1.2 4. 공은 collider에 최대 coreDepthRatio·r(POLLEN 10.7 mm)까지 눌려 센서 원점을 품을 수 있고, 그
+        // 깊이를 넘는 겹침은 물리 상태가 아니다]
         if (!(q <= 0)) continue
         optics = opticsOf(this.optics, kinds[i])
         if (optics === null) continue
@@ -199,7 +202,7 @@ class BallCaster implements RayCaster {
     }
   }
 
-  // 정적 구조물 또는 공이 가린다(두 플래그 모두: 'sensed'는 4c 거울 가림, 'occludes'는 4d 카메라 가림)
+  // 정적 구조물 또는 공이 가린다(두 플래그 모두: 'sensed'는 4c 거울 가림, 'occludes'는 4d 카메라 가림) [결정: spec-6c §1.3]
   blocked(origin: Vec3, dir: Vec3, maxT: number, flag: BlockFlag): boolean {
     return this.base.blocked(origin, dir, maxT, flag) || ballBlocks(this.balls, origin, dir, maxT)
   }
