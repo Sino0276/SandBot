@@ -16,6 +16,7 @@ import {
 } from './driveTestkit'
 import { FieldRaycaster, raycasterFor } from './fieldRaycast'
 import { ball, ballWorldSpec } from './elements/elementTestkit'
+import { elementSpawns, restBodyFrames } from './elements/spawn'
 import { FieldSensors, type SensorModels } from './fieldSensors'
 import { readRangeSensor } from './rangeSensor'
 import { snapRobotToStart } from './seasons/startPose'
@@ -28,7 +29,7 @@ import {
   type Frame3,
   type SensorPose
 } from './sensorFrame'
-import { DEG, testChassis, testMotorParams } from './testkit'
+import { ballLayerOfStates, DEG, testChassis, testMotorParams } from './testkit'
 import { FieldVision, tagsInput } from './vision'
 import { PhysicsWorld } from './world'
 import type {
@@ -504,6 +505,72 @@ describe('세계의 거리·컬러 센서', () => {
     expect(values[0]).not.toBeNull()
     expect(values[1]).not.toBeNull()
     expect(raycasterFor(BIOBUZZ)).toBeInstanceOf(FieldRaycaster)
+  })
+
+  it('6c 성능: 거리 2 + 컬러 2에 공 34개를 더해도 읽기 한 번의 중앙값 증가는 0.05 ms 안(기록, CI 상한 0.25 ms)', () => {
+    const preset = BIOBUZZ.startPresets.find((p) => p.key === 'redWallCenter')
+    if (!preset) throw new Error('redWallCenter')
+    const snap = snapRobotToStart(
+      robotSpec().robot.footprint,
+      preset,
+      BIOBUZZ.perimeter.innerHalf,
+      preset.along[1]
+    )
+    if (!snap.ok) throw new Error('tooWide')
+    const sensors = new FieldSensors(
+      BIOBUZZ,
+      [
+        distance('d0', mount(-1, { x: -HALF, y: 0, z: 0.14 }, Math.PI)),
+        distance('d1', mount(-1, { x: HALF, y: 0, z: 0.05 }, 0))
+      ],
+      [
+        color('c0', mount(-1, { x: HALF - 0.02, y: 0.1, z: 0.015 }, 0, -90 * DEG)),
+        color('c1', mount(-1, { x: HALF, y: 0, z: 0.05 }, 0))
+      ],
+      { enabled: false, seed: 0 }
+    )
+    // 시작 배치 전부(GARDEN 8 + FLOWER 16 + 위로 향한 CELL 6)와 자동 프리로드 넷 = 공 34개
+    const states = elementSpawns(
+      BIOBUZZ,
+      {
+        groups: ['garden', 'flower', 'hiveCell'],
+        preloads: [0, 1, 2, 3].map((k) => ({
+          kind: 'pollen' as const,
+          body: -1,
+          position: { x: HALF + 0.04, y: (k - 1.5) * 0.075, z: 0.036 }
+        }))
+      },
+      snap.pose,
+      restBodyFrames([]),
+      [false, false]
+    )
+    expect(states).toHaveLength(34)
+    const layer = ballLayerOfStates(states)
+    const chassis = planarFrame(snap.pose)
+    const frames = (): Frame3 => chassis
+    const put = (): void => {}
+    const none: number[] = []
+    const balls: number[] = []
+    // 번갈아 재서(캐시·JIT·클럭 변화가 같게) 중앙값 차를 낸다
+    for (let i = 0; i < 1100; i++) {
+      const t0 = performance.now()
+      sensors.read(frames, i * TICK, put)
+      const t1 = performance.now()
+      sensors.read(frames, i * TICK, put, undefined, () => layer)
+      const t2 = performance.now()
+      if (i >= 100) {
+        none.push(t1 - t0)
+        balls.push(t2 - t1)
+      }
+    }
+    const median = (a: number[]): number => a.sort((x, y) => x - y)[a.length >> 1]
+    const withBall = median(balls)
+    const without = median(none)
+    console.info(
+      `6c 센서 읽기(거리 2 + 컬러 2, 공 34): 공 없음 ${without.toFixed(4)} ms, 공 있음 ${withBall.toFixed(4)} ms, 증가 ${(withBall - without).toFixed(4)} ms (목표 0.05 ms)`
+    )
+    expect(withBall - without).toBeLessThan(0.25)
+    expect(withBall).toBeLessThan(5)
   })
 
   it('컬러 배경 값은 세계 방어 값과 같다', () => {

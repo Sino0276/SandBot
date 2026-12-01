@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withBalls } from './ballRays'
+import { withBalls, type BallRays } from './ballRays'
 import {
   COLOR_BACKGROUND_READING,
   COLOR_FOOTPRINT,
@@ -181,7 +181,7 @@ describe('컬러 센서가 보는 공(6c)', () => {
   const R = POLLEN.radius
   const F = emptyBallField()
   const caster = (field = F): FieldRaycaster => new FieldRaycaster(field)
-  const one = (cx: number, cy = 0, cz = 0.6) => ballLayer([{ x: cx, y: cy, z: cz }])
+  const one = (cx: number, cy = 0, cz = 0.6): BallRays => ballLayer([{ x: cx, y: cy, z: cz }])
   const sensor = aimedPose({ x: 0, y: 0, z: 0 }, 0, 90 * DEG)
 
   it('정면 평면 POLLEN과 3 cm까지 같고(1·2·3 cm의 조사 값) 4 cm에서 절벽', () => {

@@ -6,7 +6,8 @@ import { HALF, HUB_SIGN, mecanum, outputs, robotSpec, TAG, TICK, ZERO } from './
 import { FieldCameras, type CameraPut } from './fieldCameras'
 import { resolveSeason } from './seasons/seasons'
 import { planarFrame, type Frame3 } from './sensorFrame'
-import { ballLayer, testMotorParams } from './testkit'
+import { elementSpawns, restBodyFrames } from './elements/spawn'
+import { ballLayer, ballLayerOfStates, testMotorParams } from './testkit'
 import { FieldVision, tagsInput } from './vision'
 import { PhysicsWorld } from './world'
 import type {
@@ -421,6 +422,66 @@ describe('성능 (A13)', () => {
     const median = times[times.length >> 1]
     console.info(`4d 카메라 프레임 하나 중앙값 ${median.toFixed(4)} ms (목표 0.3 ms)`)
     expect(median).toBeLessThan(5)
+  })
+})
+
+describe('성능 (6c)', () => {
+  it('웹캠 둘·공 34개: 프레임 하나의 중앙값 증가 기록, CI 상한 0.25 ms', () => {
+    const cams: SimCameraSpec[] = [
+      FRONT_CAMERA,
+      { device: 'Webcam 2', mount: mount(-1, HALF, 0.1, 0.25, UP30, 0.3), model: 'gobilda3122' }
+    ]
+    const cameras = new FieldCameras(BIOBUZZ, [false, false], cams, { enabled: false, seed: 0 })
+    const chassis = planarFrame(AUDIENCE_START)
+    const out = { 'Webcam 1': camOut(), 'Webcam 2': camOut() }
+    const put: CameraPut = () => {}
+    // 시작 배치 전부 + 앞 프리로드 넷 = 34개
+    const states = elementSpawns(
+      BIOBUZZ,
+      {
+        groups: ['garden', 'flower', 'hiveCell'],
+        preloads: [0, 1, 2, 3].map((k) => ({
+          kind: 'pollen' as const,
+          body: -1,
+          position: { x: 0.05, y: (k - 1.5) * 0.075, z: 0.25 }
+        }))
+      },
+      AUDIENCE_START,
+      restBodyFrames([]),
+      [false, false]
+    )
+    expect(states).toHaveLength(34)
+    const layer = ballLayerOfStates(states)
+    const none: number[] = []
+    const balls: number[] = []
+    for (let i = 0; i < 1100; i++) {
+      const t0 = performance.now()
+      cameras.read(() => chassis, 30 * MS, 35 * MS, out, put)
+      const t1 = performance.now()
+      cameras.read(
+        () => chassis,
+        30 * MS,
+        35 * MS,
+        out,
+        put,
+        undefined,
+        undefined,
+        () => layer
+      )
+      const t2 = performance.now()
+      if (i >= 100) {
+        none.push((t1 - t0) / cams.length)
+        balls.push((t2 - t1) / cams.length)
+      }
+    }
+    const median = (a: number[]): number => a.sort((x, y) => x - y)[a.length >> 1]
+    const withBall = median(balls)
+    const without = median(none)
+    console.info(
+      `6c 카메라 프레임 하나(공 34): 공 없음 ${without.toFixed(4)} ms, 공 있음 ${withBall.toFixed(4)} ms, 증가 ${(withBall - without).toFixed(4)} ms (목표 0.05 ms)`
+    )
+    expect(withBall - without).toBeLessThan(0.25)
+    expect(withBall).toBeLessThan(5)
   })
 })
 

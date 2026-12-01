@@ -7,6 +7,7 @@ import { DEFAULT_WHEEL_FRICTION, wheelSpinInertia } from './wheelData'
 import type {
   SimBody,
   SimElementKind,
+  SimElementState,
   SimMotorParams,
   Vec3,
   WheelKind,
@@ -155,4 +156,17 @@ export function ballLayer(list: readonly TestBall[]): BallRays {
     kinds.push(kind)
   })
   return { count: list.length, centers, radii, kinds, flags }
+}
+
+// 공 상태 목록(시뮬레이터 elementSnapshot·elementSpawns) → BallRays(필드 좌표, 비트 1 잠듦·2 필드 밖). 반지름은 BIOBUZZ 종류 값
+export function ballLayerOfStates(states: readonly SimElementState[]): BallRays {
+  return ballLayer(
+    states.map((s) => ({
+      x: s.position.x,
+      y: s.position.y,
+      z: s.position.z,
+      kind: s.kind,
+      flags: (s.asleep ? 1 : 0) | (s.out ? 2 : 0)
+    }))
+  )
 }

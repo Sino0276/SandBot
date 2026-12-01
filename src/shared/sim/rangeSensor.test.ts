@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { withBalls } from './ballRays'
+import { withBalls, type BallRays } from './ballRays'
 import { resolveElementType } from './elements/elementData'
-import { FieldRaycaster, MIRROR_HALF_ANGLE } from './fieldRaycast'
+import { FieldRaycaster, MIRROR_HALF_ANGLE, type RayCaster } from './fieldRaycast'
 import {
   readRangeSensor,
   TOF_GREY_RANGE,
@@ -234,7 +234,7 @@ describe('거리 센서가 보는 공(6c)', () => {
   const F = emptyBallField()
   const O = { x: 0, y: 0, z: 0.6 }
   const caster = (field = F): FieldRaycaster => new FieldRaycaster(field)
-  const one = (cx: number, cy = 0, cz = O.z) => ballLayer([{ x: cx, y: cy, z: cz }])
+  const one = (cx: number, cy = 0, cz = O.z): BallRays => ballLayer([{ x: cx, y: cy, z: cz }])
 
   it('거리 센서: 공 하나를 정면으로 5/10/20 cm → 51/102/206 mm(조사 표), 최대 약 0.5 m', () => {
     const pose = aimedPose(O)

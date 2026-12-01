@@ -73,18 +73,24 @@ export function ballBlocks(
   const n = balls.count
   if (!(n > 0)) return false
   const { centers, radii, flags } = balls
+  const ox = origin.x
+  const oy = origin.y
+  const oz = origin.z
+  const dx = dir.x
+  const dy = dir.y
+  const dz = dir.z
   for (let i = 0; i < n; i++) {
     if (flags[i] & FLAG_OUT) continue
     const r = radii[i]
-    const px = origin.x - centers[3 * i]
-    const py = origin.y - centers[3 * i + 1]
-    const pz = origin.z - centers[3 * i + 2]
-    const q = px * px + py * py + pz * pz - r * r
-    // 원점이 공 안(q ≤ 0)이면 무시, 비유한 값도 건너뛴다(!(q > 0))
-    if (!(q > 0)) continue
-    const b = px * dir.x + py * dir.y + pz * dir.z
-    // 공이 광선 뒤(또는 스침)
+    const px = ox - centers[3 * i]
+    const py = oy - centers[3 * i + 1]
+    const pz = oz - centers[3 * i + 2]
+    // 공이 광선 뒤(또는 스침)면 막지 않는다(비유한 값도 건너뛴다). 맞는 모든 경우가 b < 0이라 q보다 먼저 본다
+    const b = px * dx + py * dy + pz * dz
     if (!(b < 0)) continue
+    const q = px * px + py * py + pz * pz - r * r
+    // 원점이 공 안(q ≤ 0)이면 무시
+    if (!(q > 0)) continue
     const disc = b * b - q
     if (!(disc >= 0)) continue
     if (-b - Math.sqrt(disc) < maxT) return true
@@ -106,6 +112,12 @@ class BallCaster implements RayCaster {
   cast(origin: Vec3, dir: Vec3, maxT: number): RayHit | null {
     const base = this.base.cast(origin, dir, maxT)
     const { count, centers, radii, kinds, flags } = this.balls
+    const ox = origin.x
+    const oy = origin.y
+    const oz = origin.z
+    const dx = dir.x
+    const dy = dir.y
+    const dz = dir.z
     let bestT = base === null ? Infinity : base.t
     let best = -1
     let bestOptics: KindOptics | null = null
@@ -113,18 +125,19 @@ class BallCaster implements RayCaster {
     for (let i = 0; i < count; i++) {
       if (flags[i] & FLAG_OUT) continue
       const r = radii[i]
-      const px = origin.x - centers[3 * i]
-      const py = origin.y - centers[3 * i + 1]
-      const pz = origin.z - centers[3 * i + 2]
+      const px = ox - centers[3 * i]
+      const py = oy - centers[3 * i + 1]
+      const pz = oz - centers[3 * i + 2]
+      // 밖에서 들어가는 광선도 안에서 중심을 향하는 광선도 b < 0이다(공이 광선 앞): q보다 먼저 거른다(비유한 값도 여기서 건너뛴다)
+      const b = px * dx + py * dy + pz * dz
+      if (!(b < 0)) continue
       const pp = px * px + py * py + pz * pz
       const q = pp - r * r
-      const b = px * dir.x + py * dir.y + pz * dir.z
       let t: number
       let optics: KindOptics | null = null
       const inside = !(q > 0)
       if (!inside) {
-        // 원점이 공 밖: 공이 앞(b < 0)에 있고 광선이 닿을 때 들어가는 면
-        if (!(b < 0)) continue
+        // 원점이 공 밖: 공이 앞에 있고 광선이 닿을 때 들어가는 면
         const disc = b * b - q
         if (!(disc >= 0)) continue
         t = -b - Math.sqrt(disc)
@@ -132,7 +145,7 @@ class BallCaster implements RayCaster {
       } else {
         // 원점이 공 안(q ≤ 0, 비유한 값은 건너뛴다): 공 중심 쪽을 보는 광선만(b < 0), 깊이가 심 깊이 안일 때만 "닿음"으로
         // MIN_RAY_T에 맞는다. 더 깊으면 그 공을 무시한다(구조물의 solidHit 규칙과 같은 쪽: 걸친 시작을 밀어내지 않는다)
-        if (!(q <= 0) || !(b < 0)) continue
+        if (!(q <= 0)) continue
         optics = opticsOf(this.optics, kinds[i])
         if (optics === null) continue
         if (r - Math.sqrt(pp) > optics.coreDepthRatio * r) continue

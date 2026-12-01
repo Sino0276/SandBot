@@ -10,6 +10,7 @@ import {
   type RayHit
 } from './fieldRaycast'
 import { readRangeSensor } from './rangeSensor'
+import type { FieldSpec } from './seasons/fieldSpec'
 import { resolveSeason } from './seasons/seasons'
 import {
   aimedPose,
@@ -45,8 +46,12 @@ const castWith = (
 ): RayHit | null => withBalls(caster(field), field, balls).cast(origin, dir, maxT)
 
 // 중심이 (cx, cy, cz)인 POLLEN 하나
-const one = (cx: number, cy = 0, cz = O.z, extra: { flags?: number; kind?: SimElementKind } = {}) =>
-  ballLayer([{ x: cx, y: cy, z: cz, ...extra }])
+const one = (
+  cx: number,
+  cy = 0,
+  cz = O.z,
+  extra: { flags?: number; kind?: SimElementKind } = {}
+): BallRays => ballLayer([{ x: cx, y: cy, z: cz, ...extra }])
 
 describe('withBalls 항등', () => {
   it('공이 없으면 같은 캐스터 객체를 돌려준다(null·undefined·count 0·비유한 count)', () => {
@@ -220,7 +225,7 @@ describe('바탕 면과의 순서(엄격히 가까울 때만 공)', () => {
     ...POLLEN,
     radius: 0.25
   }
-  const bigField = (structures: ReturnType<typeof sensedBox>[] = []) =>
+  const bigField = (structures: ReturnType<typeof sensedBox>[] = []): FieldSpec =>
     ballField(
       {
         elements: { types: [big, ...(BIOBUZZ.elements?.types.slice(1) ?? [])], layout: [] },

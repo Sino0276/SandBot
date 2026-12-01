@@ -605,7 +605,12 @@ describe('FieldVision 공 가림 (6c)', () => {
   const observe = (balls: ReturnType<typeof ballLayer> | null): TagObservation =>
     vision.observe(ORIGIN_CAMERA, 'logitechC920', 640, 480, 3, null, balls)[0]
   // 원점에서 표본 s까지 선분의 비율 f 지점에 반지름 r인 공
-  const onSegment = (s: Vec3, f: number, r: number, flags = 0) => ({
+  const onSegment = (
+    s: Vec3,
+    f: number,
+    r: number,
+    flags = 0
+  ): { x: number; y: number; z: number; r: number; flags: number } => ({
     x: s.x * f,
     y: s.y * f,
     z: s.z * f,
