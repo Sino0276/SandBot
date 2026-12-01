@@ -142,7 +142,7 @@ describe('sensorSurfaceLabel', () => {
 
 describe('공 이름과 도움말(6c)', () => {
   it('맞은 면이 공이면 종류 이름(POLLEN·빨강·파랑 NECTAR), 영어도', async () => {
-    const ball = (element: 'pollen' | 'nectarRed' | 'nectarBlue') =>
+    const ball = (element: 'pollen' | 'nectarRed' | 'nectarBlue'): string =>
       sensorSurfaceLabel(BIOBUZZ, { kind: 'ball', index: 3, element }, t())
     expect([ball('pollen'), ball('nectarRed'), ball('nectarBlue')]).toEqual([
       'POLLEN',
