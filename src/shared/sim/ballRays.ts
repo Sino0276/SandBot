@@ -194,9 +194,7 @@ class BallCaster implements RayCaster {
   // 투명판 거울 반환이 남아 20 cm에서 +80 mm가 된다(조사로 확인)
   panelMirrors(origin: Vec3, axis: Vec3): PanelMirror[] {
     const candidates = this.base.panelMirrors(origin, axis)
-    return candidates.filter(
-      (c) => !ballBlocks(this.balls, origin, wallNormal(c.wall), c.distance)
-    )
+    return candidates.filter((c) => !ballBlocks(this.balls, origin, wallNormal(c.wall), c.distance))
   }
 }
 
