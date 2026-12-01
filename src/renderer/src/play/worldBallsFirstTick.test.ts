@@ -255,7 +255,7 @@ describe('6c 통합 (a): Preload Slot 공이 앞 거리 센서에 보인다', ()
 // ---- (a) 자동 프리로드: 팀 자리가 없는 로봇의 앞 거리 센서 ----
 
 describe('6c 통합 (a): 자동 프리로드 POLLEN 넷이 t = 0에 앞 거리 센서에 보인다', () => {
-  // 팀 Preload Slot이 없는 로봇: 앞면 가운데 네 자리가 외곽(18 in 대체 상자) 앞 r + 3 mm 밖 바닥(z = r)에 놓인다
+  // 팀 Preload Slot이 없는 로봇: 앞면 가운데 네 자리가 외곽(18 in 대체 상자) 앞 r + `SLOT_GAP`(0.5 mm) 밖 바닥(z = r)에 놓인다
   const bare = (yaw: number): SceneObjects => ({ R: robot([1.2, 0, 0], yaw) })
   for (const yaw of YAWS) {
     it(`로봇 요 ${Math.round(yaw / DEG)}°: 두 번째 자리 공을 향한 센서의 인스펙터 값 = 첫 틱 입력, 끄면 공이 없다`, () => {
