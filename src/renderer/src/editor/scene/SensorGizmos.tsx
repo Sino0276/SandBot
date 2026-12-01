@@ -316,14 +316,11 @@ function SensorGizmo({
       hiveTipped: locked?.hiveTipped ?? hiveTippedOf(hiveState),
       gameElements: locked ? locked.gameElements : gameElements
     }
-    const editBalls = ballLayerFor(objects, target.robotId, ballOptions)
+    const previewing = Object.keys(preview.values).length > 0
     const drawBalls = locked
       ? null
-      : Object.keys(preview.values).length > 0
-        ? ballLayerFor(objects, target.robotId, ballOptions, preview)
-        : editBalls
+      : ballLayerFor(objects, target.robotId, ballOptions, previewing ? preview : undefined)
     const caster = withBalls(staticCaster, field, drawBalls)
-    const editCaster = drawBalls === editBalls ? caster : withBalls(staticCaster, field, editBalls)
     // 실행이 잠근 로봇인데 run.sensors에 없는 센서는 시뮬레이터가 쓰지 않는다(빠졌거나 INIT 뒤에 붙임)
     const excluded =
       pose.source === 'run'
@@ -352,8 +349,13 @@ function SensorGizmo({
       let editReading: RangeReading | ColorReading | null = null
       if (mount) {
         const editPose = sensorEditPose(objects, target.robotId, mount)
+        // 인스펙터 줄과 같은 공 층(편집 자세: 관절 미리보기 없음). 그리는 층과 같으면 이미 읽은 값을 쓴다
+        const editBalls =
+          previewing || locked ? ballLayerFor(objects, target.robotId, ballOptions) : drawBalls
+        const sameBalls = editBalls === drawBalls
+        const editCaster = sameBalls ? caster : withBalls(staticCaster, field, editBalls)
         editReading =
-          reading && drawBalls === editBalls && samePose(editPose, sensorPose)
+          reading && sameBalls && samePose(editPose, sensorPose)
             ? reading
             : target.type === 'distanceSensor'
               ? readRangeSensor(editCaster, editPose)

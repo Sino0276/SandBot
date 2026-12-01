@@ -3,12 +3,23 @@ import { StrictMode } from 'react'
 import * as THREE from 'three'
 import { LineBasicMaterial, LineSegments, Mesh, type Object3D } from 'three'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { usePlayStore } from '../../play/playStore'
+import { withBalls } from '../../../../shared/sim/ballRays'
+import type { RayCaster } from '../../../../shared/sim/fieldRaycast'
+import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
+import { newRun, usePlayStore } from '../../play/playStore'
+import { ballLayerFor } from '../../play/worldElements'
 import type { SceneObjects } from '../../scene/model'
 import { useSceneStore } from '../../scene/sceneStore'
 import { useEditorStore } from '../editorStore'
 import { useSceneVisibilityStore } from '../sceneVisibility'
 import SensorGizmos from './SensorGizmos'
+
+// 공 층(6c) 연결 시험은 withBalls를 가로챈다: 공의 기하는 shared 쪽 시험이 맡고, 여기서는 기즈모가 시작 배치·프리로드 층을 넘기는지
+// (설정·HIVE 시작 상태·실행 잠금에 따라)와 그 층으로 읽은 광선·값을 그리는지만 본다. 가로채지 않을 때는 실제 함수 그대로다.
+vi.mock('../../../../shared/sim/ballRays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../shared/sim/ballRays')>()
+  return { ...actual, withBalls: vi.fn(actual.withBalls) }
+})
 
 // 씬 뷰 센서 기즈모의 그리기(C11): 고른 로봇의 센서를 그리고 클릭되지 않으며, StrictMode의 정리 → 재실행 뒤에도 재질이
 // 해제되지 않는다(R3F를 WebGL 없이 그린다, JointGizmo.test.tsx와 같은 가짜 렌더러)
@@ -97,6 +108,14 @@ beforeEach(async () => {
   useSceneStore.setState({ objects: SCENE })
   useEditorStore.setState({ selectedId: null, selectedIds: [] })
   usePlayStore.setState({ run: null, simPose: null, ghostPose: null })
+  usePlayStore.setState((state) => ({
+    settings: {
+      ...state.settings,
+      gameElements: true,
+      hiveState: { red: 'start', blue: 'start' }
+    }
+  }))
+  vi.mocked(withBalls).mockClear()
   useSceneVisibilityStore.setState({ hidden: new Set(), isolated: null, fieldHidden: false })
   const canvas = {
     style: {},
@@ -183,5 +202,151 @@ describe('씬 뷰 센서 기즈모', () => {
     } finally {
       dispose.mockRestore()
     }
+  })
+})
+
+// ---- 공 층(6c) ----
+
+// 모든 광선이 센서 앞 5 cm에서 POLLEN 공에 맞는 가짜 캐스터
+const NEAR_BALL = 0.05
+const ballCaster: RayCaster = {
+  cast: () => ({
+    t: NEAR_BALL,
+    cosIncidence: 1,
+    rgb: [0.65, 0.55, 0.08],
+    nir: 0.7,
+    surface: { kind: 'ball', index: 0, element: 'pollen' }
+  }),
+  blocked: () => false,
+  panelMirrors: () => []
+}
+
+const BIOBUZZ = resolveSeason('biobuzz')
+const layerOptions = { season: 'biobuzz', hiveTipped: [false, false] as const, gameElements: true }
+
+// withBalls가 받은 공 층(null·undefined는 null로)
+const layersPassed = (): (ReturnType<typeof ballLayerFor> | null)[] =>
+  vi.mocked(withBalls).mock.calls.map((call) => call[2] ?? null)
+
+function vertices(): [number, number, number][] {
+  const out: [number, number, number][] = []
+  for (const object of drawn()) {
+    if (!(object instanceof LineSegments)) continue
+    const position = object.geometry.getAttribute('position')
+    for (let i = 0; i < position.count; i++)
+      out.push([position.getX(i), position.getY(i), position.getZ(i)])
+  }
+  return out
+}
+
+describe('씬 뷰 센서 기즈모의 공 층(6c)', () => {
+  it('센서가 속한 로봇의 시작 배치·프리로드 층을 withBalls에 넘긴다(인스펙터 줄과 같은 층)', async () => {
+    await act(async () => {
+      store = root.render(<SensorGizmos />)
+    })
+    await select('bot')
+    const expected = ballLayerFor(SCENE, 'bot', layerOptions)!
+    expect(expected.count).toBeGreaterThan(0)
+    const passed = layersPassed().filter((layer) => layer !== null)
+    expect(passed.length).toBeGreaterThan(0)
+    for (const layer of passed) {
+      expect(layer!.count).toBe(expected.count)
+      expect([...layer!.centers]).toEqual([...expected.centers])
+      expect(layer!.kinds).toEqual(expected.kinds)
+    }
+    for (const call of vi.mocked(withBalls).mock.calls) expect(call[1]).toBe(BIOBUZZ)
+  })
+
+  it('광선과 값이 그 층으로 읽은 공에서 끝난다(공 앞 5 cm: 축 선분 끝과 값 구)', async () => {
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? ballCaster : caster
+    )
+    try {
+      await act(async () => {
+        store = root.render(<SensorGizmos />)
+      })
+      await select('bot')
+      // 거리 센서 front(0.2, 0, 0.1)가 +X를 본다: 축 선분이 공(x = 0.25)에서 끝나고 값 구가 그 근처에 있다
+      expect(
+        vertices().some(
+          ([x, y, z]) => Math.abs(x - 0.25) < 1e-5 && Math.abs(y) < 1e-5 && Math.abs(z - 0.1) < 1e-5
+        )
+      ).toBe(true)
+      const spheres = drawn().filter(
+        (object): object is Mesh =>
+          object instanceof Mesh &&
+          Math.abs(object.position.x - 0.25) < 0.01 &&
+          Math.abs(object.position.z - 0.1) < 0.01
+      )
+      expect(spheres.length).toBeGreaterThan(0)
+      // 컬러 센서 floor(아래를 봄)의 발자국 원도 공 거리 5 cm 아래에 있다(반경 0.6·d = 3 cm)
+      expect(vertices().some(([, , z]) => Math.abs(z - (0.1 - NEAR_BALL)) < 1e-5)).toBe(true)
+    } finally {
+      vi.mocked(withBalls).mockReset()
+    }
+  })
+
+  it('개인 설정에서 경기 요소를 끄면 층이 없다(공 없는 필드)', async () => {
+    usePlayStore.setState((state) => ({ settings: { ...state.settings, gameElements: false } }))
+    await act(async () => {
+      store = root.render(<SensorGizmos />)
+    })
+    await select('bot')
+    expect(vi.mocked(withBalls).mock.calls.length).toBeGreaterThan(0)
+    expect(layersPassed().every((layer) => layer === null)).toBe(true)
+    // 켜면 다시 그린다
+    vi.mocked(withBalls).mockClear()
+    await act(async () => {
+      usePlayStore.setState((state) => ({ settings: { ...state.settings, gameElements: true } }))
+    })
+    expect(layersPassed().some((layer) => layer !== null)).toBe(true)
+  })
+
+  it('HIVE 시작 상태를 바꾸면 위로 향한 CELL의 NECTAR가 바뀐 층으로 다시 읽는다', async () => {
+    await act(async () => {
+      store = root.render(<SensorGizmos />)
+    })
+    await select('bot')
+    vi.mocked(withBalls).mockClear()
+    await act(async () => {
+      usePlayStore.setState((state) => ({
+        settings: { ...state.settings, hiveState: { red: 'tipped', blue: 'start' } }
+      }))
+    })
+    const expected = ballLayerFor(SCENE, 'bot', { ...layerOptions, hiveTipped: [true, false] })!
+    const passed = layersPassed().filter((layer) => layer !== null)
+    expect(passed.length).toBeGreaterThan(0)
+    for (const layer of passed) expect([...layer!.centers]).toEqual([...expected.centers])
+    expect([...expected.centers]).not.toEqual([
+      ...ballLayerFor(SCENE, 'bot', layerOptions)!.centers
+    ])
+  })
+
+  it('실행이 필드를 잠그면 정적 필드만 본다(실시간 값은 장치 탭)', async () => {
+    usePlayStore.setState({
+      run: newRun({
+        runId: 'run-1',
+        root: '/p',
+        opMode: {
+          className: 'Auto',
+          name: 'Auto',
+          group: '',
+          flavor: 'AUTONOMOUS',
+          path: 'Auto.java',
+          disabled: false
+        } as never,
+        robotId: 'bot',
+        configPath: null,
+        speed: 1,
+        paused: false,
+        field: { season: 'biobuzz', hiveTipped: [false, false], gameElements: true }
+      })
+    })
+    await act(async () => {
+      store = root.render(<SensorGizmos />)
+    })
+    await select('bot')
+    expect(vi.mocked(withBalls).mock.calls.length).toBeGreaterThan(0)
+    expect(layersPassed().every((layer) => layer === null)).toBe(true)
   })
 })
