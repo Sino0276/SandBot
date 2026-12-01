@@ -146,3 +146,76 @@ describe('센서 카드', () => {
     expect(html).not.toMatch(/aria-label="조준 방향"[^>]*disabled/)
   })
 })
+
+// 6c 통합: 진짜 광선으로 읽은 값 줄. 로봇 R(1.2, 0)의 앞 거리 센서 10 cm 앞과 컬러 센서 3 cm 아래에 Preload Slot POLLEN이 있다.
+describe('센서 카드: 공이 보이는 값 줄(6c)', () => {
+  const POLLEN_R = 0.0355
+  const front: HardwareComponent = {
+    ...distance,
+    props: { aimYaw: 0, aimPitch: 0 }
+  }
+  const BALL_SCENE: SceneObjects = {
+    bot: { ...SCENE.bot, transform: { position: [1.2, 0, 0], rotation: [0, 0, 0] } },
+    part: {
+      ...SCENE.part,
+      transform: { position: [0.2, 0, 0.12], rotation: [0, 0, 0] },
+      components: [front, { ...color, props: { gain: 1, aimYaw: 0, aimPitch: -Math.PI / 2 } }]
+    },
+    slotFront: {
+      id: 'slotFront',
+      name: 'Slot front',
+      kind: 'group',
+      parentId: 'bot',
+      transform: { position: [0.2 + 0.1 + POLLEN_R, 0, 0.12], rotation: [0, 0, 0] },
+      preload: { kind: 'pollen', center: [0, 0, 0] }
+    },
+    slotBelow: {
+      id: 'slotBelow',
+      name: 'Slot below',
+      kind: 'group',
+      parentId: 'bot',
+      transform: { position: [0.2, 0, 0.12 - 0.03 - POLLEN_R], rotation: [0, 0, 0] },
+      preload: { kind: 'pollen', center: [0, 0, 0] }
+    }
+  }
+  const renderBall = (component: HardwareComponent): string => {
+    setStore(useSceneStore, { objects: BALL_SCENE, field: { season: 'biobuzz' } })
+    setStore(useUnitStore, { lengthUnit: 'mm' })
+    return renderToStaticMarkup(
+      <ComponentCard
+        objects={BALL_SCENE}
+        objectId="part"
+        component={component}
+        siblings={[]}
+        objectOptions={{}}
+        expansionHubEnabled={false}
+        issues={[]}
+      />
+    )
+  }
+
+  it('거리 센서: 공이 보이면 공 거리와 이름(POLLEN), 경기 요소를 끄면 벽(투명판)', () => {
+    const on = renderBall(front)
+    expect(on).toMatch(/편집 자세 값: 10[0-9](\.\d)? mm \(POLLEN\)/)
+    const settings = usePlayStore.getInitialState().settings
+    setStore(usePlayStore, { settings: { ...settings, gameElements: false } })
+    const off = renderBall(front)
+    expect(off).not.toContain('POLLEN)')
+    expect(off).toMatch(/편집 자세 값: \d+(\.\d)? mm \(관중석 벽 투명판\)/)
+  })
+
+  it('컬러 센서: 공이 보이면 공의 값(노랑)과 getDistance 줄에 POLLEN, 끄면 물체 없음', () => {
+    const on = renderBall(BALL_SCENE.part.components![1])
+    const match = /red (\d+) · green (\d+) · blue (\d+)/.exec(on)
+    expect(match).not.toBeNull()
+    const [, r, g, b] = match!.map(Number)
+    expect(r).toBeGreaterThan(b)
+    expect(g).toBeGreaterThan(b)
+    expect(on).toContain('POLLEN')
+    expect(on).not.toContain(i18n.t('hardware.sensorReading.colorNothing'))
+    const settings = usePlayStore.getInitialState().settings
+    setStore(usePlayStore, { settings: { ...settings, gameElements: false } })
+    const off = renderBall(BALL_SCENE.part.components![1])
+    expect(off).not.toContain('POLLEN')
+  })
+})

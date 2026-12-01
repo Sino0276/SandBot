@@ -7,16 +7,21 @@ import { tagFieldPose } from '../../../shared/sim/seasons/tagPoses'
 import { resolveSeason } from '../../../shared/sim/seasons/seasons'
 import { frameGridNanos } from '../../../shared/sim/vision'
 import { PhysicsWorld } from '../../../shared/sim/world'
-import { parseWorldSpec, type Vec3 as SimVec3 } from '../../../shared/sim/worldSpec'
-import { snapRobotToPreset } from '../editor/field/startPresetModel'
+import { parseWorldSpec } from '../../../shared/sim/worldSpec'
 import {
   cameraReadingModel,
   tagsHiddenByBalls,
   type CameraReadingModel
 } from '../editor/hardware/cameraReading'
+import { defaultJoint } from '../scene/joint'
 import { objectLocalBounds } from '../scene/localBounds'
-import type { HardwareComponent, SceneObject, SceneObjects, Vec3 } from '../scene/model'
-import { useSceneStore } from '../scene/sceneStore'
+import type { SceneObjects } from '../scene/model'
+import {
+  BALL_TEST_WEBCAM as WEBCAM,
+  ballSlotAt as slotAt,
+  cameraBaseScene,
+  onSightLine
+} from './ballSceneKit'
 import type { HiveState } from './playSettings'
 import { cameraExclusions } from './worldCameras'
 import { ballLayerFor, withElements } from './worldElements'
@@ -37,20 +42,6 @@ const POLLEN_R = resolveElementType(BIOBUZZ, 'pollen')!.radius
 const TICK = 5_000_000
 const START_STATE: HiveState = { red: 'start', blue: 'start' }
 
-const WEBCAM: HardwareComponent = {
-  id: 'w1',
-  type: 'webcam',
-  name: 'Webcam 1',
-  hub: 'controlHub',
-  port: 0,
-  props: {
-    serialNumber: 'SN1',
-    cameraModel: 'logitechC920',
-    aimYaw: 0,
-    aimPitch: Math.PI / 6,
-    aimRoll: 0
-  }
-}
 const OUTPUTS = {
   'Webcam 1': {
     streaming: true,
@@ -61,32 +52,6 @@ const OUTPUTS = {
     decimation: 3
   }
 }
-
-// 임시 상자 로봇 + 웹캠을 빨강 관중석 벽 프리셋에(4d C9와 같은 장면)
-function cameraBase(): SceneObjects {
-  const store = useSceneStore.getState()
-  const saved = { objects: store.objects, field: store.field }
-  useSceneStore.setState({
-    objects: { ...store.objects, webcam: { ...store.objects.webcam, components: [WEBCAM] } },
-    field: { season: 'biobuzz' }
-  })
-  try {
-    snapRobotToPreset('robot', 'audienceWall', 'default')
-    return useSceneStore.getState().objects
-  } finally {
-    useSceneStore.setState(saved)
-  }
-}
-
-// Preload Slot 오브젝트(빈 그룹)
-const slotAt = (id: string, position: Vec3): SceneObject => ({
-  id,
-  name: id,
-  kind: 'group',
-  parentId: 'robot',
-  transform: { position, rotation: [0, 0, 0] },
-  preload: { kind: 'pollen', center: [0, 0, 0] }
-})
 
 type FrameOptions = { season?: string; elements?: boolean; hive?: HiveState }
 type Frame = {
@@ -172,37 +137,8 @@ const layerFor = (objects: SceneObjects): BallRays | null =>
     gameElements: true
   })
 
-// 렌즈(필드 좌표) → 태그 가운데 선분 위, 태그 가운데에서 렌즈 쪽으로 distance(m) 떨어진 점의 로봇 좌표(Preload Slot 자리).
-// along이 필드 좌표 점이 아니라 비율이면 안 되므로 거리로 받는다
-function onSightLine(
-  objects: SceneObjects,
-  lens: SimVec3,
-  tagCenter: SimVec3,
-  fromTag: number,
-  lift = 0
-): Vec3 {
-  const dx = lens.x - tagCenter.x
-  const dy = lens.y - tagCenter.y
-  const dz = lens.z - tagCenter.z
-  const length = Math.hypot(dx, dy, dz)
-  const field = {
-    x: tagCenter.x + (dx / length) * fromTag,
-    y: tagCenter.y + (dy / length) * fromTag,
-    z: tagCenter.z + (dz / length) * fromTag + lift
-  }
-  const [sx, sy] = objects.robot.transform.position
-  const yaw = objects.robot.transform.rotation[2]
-  const ex = field.x - sx
-  const ey = field.y - sy
-  return [
-    Math.cos(yaw) * ex + Math.sin(yaw) * ey,
-    -Math.sin(yaw) * ex + Math.cos(yaw) * ey,
-    field.z
-  ]
-}
-
 describe('6c 통합 (e): 렌즈와 태그 사이의 Preload Slot 공이 태그를 가린다', () => {
-  const base = cameraBase()
+  const base = cameraBaseScene()
   const model0 = reading(base, null)
   const lens = model0.pose.origin
   const seen = visibleIds(model0)
@@ -269,7 +205,7 @@ describe('6c 통합 (e): 렌즈와 태그 사이의 Preload Slot 공이 태그�
 // 첫 프레임 전에 움직이는 공: 인스펙터 줄은 t = 0의 공이고 첫 프레임은 35 ms 틱 경계의 공이다. 공이 가림 가장자리에 걸쳐 있으면
 // 둘이 다를 수 있다(spec-6c §2.1 "tick 사이 놓침"의 같은 한계). 가림 광선 가까이 놓은 공(수직으로 ±8 cm를 2 mm씩 옮김)으로 본다.
 describe('6c 통합 (e): 첫 프레임 전에 움직이는 공은 인스펙터(t = 0)와 다를 수 있다', () => {
-  const base = cameraBase()
+  const base = cameraBaseScene()
   const model0 = reading(base, null)
   const lens = model0.pose.origin
   const seen = visibleIds(model0)
@@ -347,5 +283,58 @@ describe('6c 통합 (e): 첫 프레임 전에 움직이는 공은 인스펙터(t
     for (const sample of samples)
       if (!differing.includes(sample))
         expect(sample.frame, `lift ${sample.lift}`).toEqual(sample.inspector)
+  })
+})
+
+// 관절 하위 웹캠: 렌즈 자세가 관절 몸체 틀(회전·앵커가 있는 회전 관절)을 거쳐도 첫 프레임 = 인스펙터 줄이고, 공 가림도 같다.
+// 웹캠 조준은 로봇 좌표라 부모 관절의 회전과 관계없다(4d).
+describe('6c 통합 (e): 회전 관절 아래의 웹캠', () => {
+  const chassis = cameraBaseScene()
+  const base: SceneObjects = {
+    ...chassis,
+    arm: {
+      id: 'arm',
+      name: 'Arm',
+      kind: 'group',
+      parentId: 'robot',
+      transform: { position: [0.05, 0, 0.12], rotation: [0.25, -0.35, 0.6] },
+      joint: { ...defaultJoint('revolute'), axis: 'y', anchor: [0.02, 0, 0.03] }
+    },
+    webcam: {
+      ...chassis.webcam,
+      parentId: 'arm',
+      transform: { position: [0.04, 0.01, 0.05], rotation: [0, 0, 0] }
+    }
+  }
+  const model0 = reading(base, null)
+  const seen = visibleIds(model0)
+
+  it('웹캠이 관절 몸체 0에 장착되고, 공이 없을 때 첫 프레임 tags = 인스펙터 보이는 태그', () => {
+    const built = buildWorldSpec(base, 'robot', SETTINGS, null, (id) => objectLocalBounds(base, id))
+    expect(built.cameras.map((camera) => camera.body)).toEqual([0])
+    expect(seen.length).toBeGreaterThan(0)
+    expect(firstFrame(base).ids).toEqual(seen)
+    expect(firstFrame(base, { elements: true }).ids).toEqual(seen)
+  })
+
+  it('렌즈와 태그 가운데 사이의 공이 그 태그를 가린다(인스펙터 occluded = 첫 프레임에서 빠짐)', () => {
+    const id = seen[Math.floor(seen.length / 2)]
+    const tag = BIOBUZZ.aprilTags.tags.find((candidate) => candidate.id === id)!
+    const center = tagFieldPose(BIOBUZZ, tag, [false, false]).position
+    const objects: SceneObjects = {
+      ...base,
+      slot: slotAt('slot', onSightLine(base, model0.pose.origin, center, POLLEN_R + 0.03))
+    }
+    const layer = layerFor(objects)!
+    const withBall = reading(objects, layer)
+    expect(withBall.observations.find((o) => o.id === id)).toMatchObject({
+      visible: false,
+      rejection: 'occluded'
+    })
+    const rest = visibleIds(withBall)
+    expect(rest).not.toContain(id)
+    expect(firstFrame(objects, { elements: true }).ids).toEqual(rest)
+    // 공을 끄면 다시 보인다
+    expect(firstFrame(objects, { elements: false }).ids).toEqual(seen)
   })
 })

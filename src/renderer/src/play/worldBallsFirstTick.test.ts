@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { resolveElementType } from '../../../shared/sim/elements/elementData'
 import { resolveSeason } from '../../../shared/sim/seasons/seasons'
@@ -10,9 +11,10 @@ import { createComponent } from '../hardware/components'
 import type { LocalBoundsLookup } from '../hardware/mounting'
 import { defaultJoint } from '../scene/joint'
 import type { HardwareComponent, SceneObject, SceneObjects, Vec3 } from '../scene/model'
+import { robotObjectMatrix } from '../scene/robotMeshIndex'
 import type { HiveState } from './playSettings'
 import { ballLayerFor, robotPreloads, withElements } from './worldElements'
-import { sensorExclusions, withSensorNoise } from './worldSensors'
+import { sensorExclusions, withSensorNoise, withSensorWarnings } from './worldSensors'
 import { buildWorldSpec, runFieldOf, withRunField } from './worldSpec'
 
 // 6c 통합(spec-6c §5-5): 센서가 공을 실제로 보는 경우를 진짜 광선 코드로 본다. 렌더러 빌더(buildWorldSpec + withRunField +
@@ -561,5 +563,166 @@ describe('6c 통합 (d): HIVE 시작 상태는 위로 향한 CELL의 NECTAR 보�
     expect(blueTipped.inputs.nectarRed).toEqual(base.inputs.nectarRed)
     expect(blueTipped.inputs.nectarColor).toEqual(base.inputs.nectarColor)
     expect(blueTipped.inputs.nectarBlue).not.toEqual(base.inputs.nectarBlue)
+  })
+})
+
+// ---- 틀 합성 퍼즈: 회전·앵커가 있는 중첩 관절 아래의 센서와 Preload Slot ----
+
+// 고정 시드 퍼즈: 로봇 자세·관절 오브젝트의 회전·앵커·축·종류, 센서와 자리의 부모(섀시·관절 1·관절 2·관절 3)를 무작위로 잡은 장면에서
+// (센서 조준은 로봇 좌표라 부모 회전과 관계없다) 센서마다 조준 방향 앞에 Preload Slot 공을 놓는다. 렌더러 층(편집 자세 로봇 좌표)과
+// 시뮬레이터의 첫 틱 공(관절 몸체 틀 왕복)이 같은 자리이고, 첫 틱 센서 값이 인스펙터 줄과 1 mm·1 count 안에서 같다. 회전 순서(ZYX)·앵커·
+// 부모 사슬 합성 규칙이 렌더러와 시뮬레이터에서 어긋나면 여기서 잡힌다.
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// 퍼즈 장면의 센서·자리 수(MAX_PRELOADS와 같다: 자리가 모두 쓰인다)
+const MAX_FUZZ_SLOTS = 4
+
+type FuzzSensor = { id: string; device: string; kind: 'distance' | 'color' }
+
+function fuzzScene(seed: number): { objects: SceneObjects; sensors: FuzzSensor[] } {
+  const next = mulberry32(seed)
+  const between = (a: number, b: number): number => a + (b - a) * next()
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]
+  const vec = (r: number, z0 = 0, z1 = z0): Vec3 => [
+    between(-r, r),
+    between(-r, r),
+    between(z0, z1)
+  ]
+  const tilt = (r: number): Vec3 => [between(-r, r), between(-r, r), between(-Math.PI, Math.PI)]
+  const objects: SceneObjects = {
+    R: robot([between(-0.6, 0.6), between(-0.6, 0.6), 0], between(-Math.PI, Math.PI))
+  }
+  // 관절 사슬: 섀시 → 관절 1 → 관절 2 → 관절 3(앞 관절의 하위, 회전·앵커 무작위)
+  const frames = ['R']
+  for (let k = 1; k <= 3; k++) {
+    const kind = pick(['revolute', 'prismatic'] as const)
+    const id = `j${k}`
+    objects[id] = {
+      ...object(id, 'group', frames[frames.length - 1]),
+      transform: {
+        position: k === 1 ? vec(0.1, 0.5, 0.7) : vec(0.1),
+        rotation: tilt(0.6)
+      },
+      joint: {
+        ...defaultJoint(kind),
+        axis: pick(['x', 'y', 'z'] as const),
+        axisSign: pick([1, -1] as const),
+        anchor: vec(0.05)
+      }
+    }
+    frames.push(id)
+  }
+  // 센서 넷(거리·컬러 번갈아): 부모 무작위, 로컬 위치·회전 무작위(CAD 회전은 조준과 관계없다), 조준은 로봇 좌표
+  const sensors: FuzzSensor[] = []
+  const aims: { id: string; yaw: number; pitch: number; gap: number }[] = []
+  for (let k = 0; k < MAX_FUZZ_SLOTS; k++) {
+    const id = `s${k}`
+    const distance = k % 2 === 0
+    const yaw = between(-Math.PI, Math.PI)
+    const pitch = between(-0.3, 0.3)
+    objects[id] = {
+      ...object(id, 'part', pick(frames)),
+      transform: { position: vec(0.08, 0.25, 0.35), rotation: tilt(0.5) },
+      components: [
+        component(distance ? 'distanceSensor' : 'colorSensor', `s${k}`, {
+          aimYaw: yaw,
+          aimPitch: pitch
+        })
+      ]
+    }
+    sensors.push({ id, device: `s${k}`, kind: distance ? 'distance' : 'color' })
+    aims.push({ id, yaw, pitch, gap: distance ? 0.1 : 0.02 })
+  }
+  // 센서 원점(하우징 형상이 없어 피벗)에서 조준 방향으로 gap + r 떨어진 곳에 자리(부모 무작위). 자리는 부모 로컬 좌표다
+  for (const { id, yaw, pitch, gap } of aims) {
+    const origin = new Vector3().applyMatrix4(robotObjectMatrix(objects, 'R', id)!)
+    const dir = new Vector3(
+      Math.cos(pitch) * Math.cos(yaw),
+      Math.cos(pitch) * Math.sin(yaw),
+      Math.sin(pitch)
+    )
+    const target = origin.clone().addScaledVector(dir, gap + POLLEN_R)
+    const parent = pick(frames)
+    const local = target.applyMatrix4(robotObjectMatrix(objects, 'R', parent)!.clone().invert())
+    objects[`slot-${id}`] = slot(`slot-${id}`, parent, [local.x, local.y, local.z])
+  }
+  return { objects, sensors }
+}
+
+describe('6c 통합: 회전·앵커가 있는 중첩 관절 아래의 센서와 Preload Slot(고정 시드 퍼즈)', () => {
+  let seesBall = 0
+  let total = 0
+  for (let seed = 1; seed <= 40; seed++) {
+    it(`시드 ${seed}: 층의 공 = 시뮬레이터 첫 틱의 공(1e-9 m), 첫 틱 센서 값 = 인스펙터(1 mm·1 count)`, () => {
+      const { objects, sensors } = fuzzScene(seed)
+      const on = firstTick(objects, { elements: true })
+      const layer = ballLayerFor(objects, 'R', layerOptions())!
+      const sim = on.world.elementSnapshot()!
+      expect(layer.count).toBe(sim.length)
+      expect(sim.length).toBe(30 + MAX_FUZZ_SLOTS)
+      sim.forEach((ball, i) => {
+        expect(layer.kinds[i]).toBe(ball.kind)
+        for (const [k, axis] of (['x', 'y', 'z'] as const).entries())
+          expect(
+            Math.abs(layer.centers[3 * i + k] - ball.position[axis]),
+            `공 ${i} ${axis}`
+          ).toBeLessThan(1e-9)
+      })
+      for (const sensor of sensors) {
+        const model = inspector(objects, sensor.id, { balls: layer })
+        const input = on.inputs[sensor.device]
+        expect(input, sensor.device).toBeDefined()
+        total++
+        if (model.kind === 'distance') {
+          const sent = input.distance as number | null
+          expect(sent === null, sensor.device).toBe(model.reading.distance === null)
+          if (sent !== null)
+            expect(Math.abs(sent - model.reading.distance!)).toBeLessThanOrEqual(0.001 + 1e-12)
+          if (model.reading.surface?.kind === 'ball') seesBall++
+        } else if (model.kind === 'color') {
+          for (const key of COLOR_KEYS)
+            expect(
+              Math.abs((input[key] as number) - colorOf(model)[key]),
+              `${sensor.device}.${key}`
+            ).toBeLessThanOrEqual(1)
+          if (model.reading.surface?.kind === 'ball') seesBall++
+        } else throw new Error(`${sensor.device} 빠짐`)
+      }
+      // INIT의 Console 안내(withSensorWarnings, 관절 하위 센서도 편집 자세 로봇 좌표로 읽는다)는 인스펙터가 맞는 면이 공이라고 한
+      // 센서에만 뜬다(하이어라키 순서)
+      const built = buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects))
+      const warned = withSensorWarnings(
+        built,
+        objects,
+        (meters) => String(meters),
+        () => null,
+        'biobuzz',
+        layer
+      )
+      const named = warned.warnings
+        .filter((warning) => warning.key === 'worldSensorSeesBall')
+        .map((warning) => String(warning.params.name))
+      const expected = sensors
+        .filter((sensor) => {
+          const model = inspector(objects, sensor.id, { balls: layer })
+          return model.kind !== 'excluded' && model.reading.surface?.kind === 'ball'
+        })
+        .map((sensor) => sensor.device)
+      // 안내 순서는 하이어라키(깊이 우선) 센서 순서라 집합으로 비교한다
+      expect([...named].sort()).toEqual([...expected].sort())
+    })
+  }
+  it('퍼즈 장면에서 센서 대부분이 놓은 공을 실제로 본다(퍼즈가 비어 있지 않다)', () => {
+    expect(total).toBeGreaterThan(0)
+    expect(seesBall / total).toBeGreaterThan(0.8)
   })
 })
