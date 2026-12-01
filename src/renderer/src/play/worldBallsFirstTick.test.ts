@@ -24,6 +24,8 @@ import { buildWorldSpec, runFieldOf, withRunField } from './worldSpec'
 
 const DEG = Math.PI / 180
 const keyT = ((key: string) => key) as unknown as TFunction
+// 로봇 요: 0, 17°, 그리고 (−π, π] 밖의 값(저장된 회전은 감기지 않을 수 있다: 407°, −544°)
+const YAWS = [0, 17 * DEG, 7.1, -9.5]
 const SETTINGS = { batteryVoltage: 12 }
 const BIOBUZZ = resolveSeason('biobuzz')
 const POLLEN_R = resolveElementType(BIOBUZZ, 'pollen')!.radius
@@ -207,7 +209,7 @@ const BALL_SENSORS = [
 ] as const
 
 describe('6c 통합 (a): Preload Slot 공이 앞 거리 센서에 보인다', () => {
-  for (const yaw of [0, 17 * DEG]) {
+  for (const yaw of YAWS) {
     it(`로봇 요 ${Math.round(yaw / DEG)}°: 첫 틱 distance = 인스펙터(공 층 포함), 공 없이 읽은 값보다 짧다`, () => {
       const objects = ballScene(yaw)
       const on = firstTick(objects, { elements: true })
@@ -255,7 +257,7 @@ describe('6c 통합 (a): Preload Slot 공이 앞 거리 센서에 보인다', ()
 describe('6c 통합 (a): 자동 프리로드 POLLEN 넷이 t = 0에 앞 거리 센서에 보인다', () => {
   // 팀 Preload Slot이 없는 로봇: 앞면 가운데 네 자리가 외곽(18 in 대체 상자) 앞 r + 3 mm 밖 바닥(z = r)에 놓인다
   const bare = (yaw: number): SceneObjects => ({ R: robot([1.2, 0, 0], yaw) })
-  for (const yaw of [0, 17 * DEG]) {
+  for (const yaw of YAWS) {
     it(`로봇 요 ${Math.round(yaw / DEG)}°: 두 번째 자리 공을 향한 센서의 인스펙터 값 = 첫 틱 입력, 끄면 공이 없다`, () => {
       const base = bare(yaw)
       const preloads = robotPreloads(base, 'R', BIOBUZZ)
@@ -360,7 +362,7 @@ const colorOf = (model: SensorReadingModel): Record<ColorKeys, number> => {
 }
 
 describe('6c 통합 (b): 프리로드 호퍼 안 컬러 센서가 POLLEN을 본다', () => {
-  for (const yaw of [0, 17 * DEG]) {
+  for (const yaw of YAWS) {
     it(`로봇 요 ${Math.round(yaw / DEG)}°: r·g·b·proximity가 배경과 다르고 인스펙터와 정확히 같다`, () => {
       const objects = hopperScene(yaw)
       const on = firstTick(objects, { elements: true })
@@ -625,7 +627,11 @@ const MAX_FUZZ_SLOTS = 4
 
 type FuzzSensor = { id: string; device: string; kind: 'distance' | 'color' }
 
-function fuzzScene(seed: number): { objects: SceneObjects; sensors: FuzzSensor[] } {
+// quarterTurns: 관절 사슬 앞에 CAD 루트처럼 90° 단위로 돌린 그룹(정렬 회전)을 두고 높이 2 m 위에 둔다(어떤 회전에서도 바닥 아래가 없게)
+function fuzzScene(
+  seed: number,
+  quarterTurns = false
+): { objects: SceneObjects; sensors: FuzzSensor[] } {
   const next = mulberry32(seed)
   const between = (a: number, b: number): number => a + (b - a) * next()
   const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]
@@ -638,8 +644,19 @@ function fuzzScene(seed: number): { objects: SceneObjects; sensors: FuzzSensor[]
   const objects: SceneObjects = {
     R: robot([between(-0.6, 0.6), between(-0.6, 0.6), 0], between(-Math.PI, Math.PI))
   }
-  // 관절 사슬: 섀시 → 관절 1 → 관절 2 → 관절 3(앞 관절의 하위, 회전·앵커 무작위)
+  // 관절 사슬: 섀시 → (CAD 정렬 그룹) → 관절 1 → 관절 2 → 관절 3(앞 관절의 하위, 회전·앵커 무작위)
   const frames = ['R']
+  if (quarterTurns) {
+    const quarter = [0, Math.PI / 2, Math.PI, -Math.PI / 2]
+    objects.cad = {
+      ...object('cad', 'group', 'R'),
+      transform: {
+        position: vec(0.1, 2, 2.2),
+        rotation: [pick(quarter), pick(quarter), pick(quarter)]
+      }
+    }
+    frames.push('cad')
+  }
   for (let k = 1; k <= 3; k++) {
     const kind = pick(['revolute', 'prismatic'] as const)
     const id = `j${k}`
@@ -698,9 +715,13 @@ function fuzzScene(seed: number): { objects: SceneObjects; sensors: FuzzSensor[]
 describe('6c 통합: 회전·앵커가 있는 중첩 관절 아래의 센서와 Preload Slot(고정 시드 퍼즈)', () => {
   let seesBall = 0
   let total = 0
-  for (let seed = 1; seed <= 40; seed++) {
-    it(`시드 ${seed}: 층의 공 = 시뮬레이터 첫 틱의 공(1e-9 m), 첫 틱 센서 값 = 인스펙터(1 mm·1 count)`, () => {
-      const { objects, sensors } = fuzzScene(seed)
+  const cases = [
+    ...Array.from({ length: 40 }, (_, k) => ({ seed: k + 1, quarterTurns: false })),
+    ...Array.from({ length: 40 }, (_, k) => ({ seed: 1000 + k, quarterTurns: true }))
+  ]
+  for (const { seed, quarterTurns } of cases) {
+    it(`시드 ${seed}${quarterTurns ? '(90° 단위 CAD 정렬 그룹 아래)' : ''}: 층의 공 = 시뮬레이터 첫 틱의 공(1e-9 m), 첫 틱 센서 값 = 인스펙터(1 mm·1 count)`, () => {
+      const { objects, sensors } = fuzzScene(seed, quarterTurns)
       const on = firstTick(objects, { elements: true })
       const layer = ballLayerFor(objects, 'R', layerOptions())!
       const sim = on.world.elementSnapshot()!
