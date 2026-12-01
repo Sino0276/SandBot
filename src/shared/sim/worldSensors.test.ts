@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DeviceValues } from '../sidecarProtocol'
 import { Articulation } from './articulation'
+import { withBalls } from './ballRays'
 import { readColorSensor, COLOR_BACKGROUND_READING } from './colorSensor'
 import {
   HALF,
@@ -14,6 +15,8 @@ import {
   ZERO
 } from './driveTestkit'
 import { FieldRaycaster, raycasterFor } from './fieldRaycast'
+import { ball, ballWorldSpec } from './elements/elementTestkit'
+import { elementSpawns, restBodyFrames } from './elements/spawn'
 import { FieldSensors, type SensorModels } from './fieldSensors'
 import { readRangeSensor } from './rangeSensor'
 import { snapRobotToStart } from './seasons/startPose'
@@ -26,7 +29,8 @@ import {
   type Frame3,
   type SensorPose
 } from './sensorFrame'
-import { DEG, testChassis, testMotorParams } from './testkit'
+import { ballLayerOfStates, DEG, testChassis, testMotorParams } from './testkit'
+import { FieldVision, tagsInput } from './vision'
 import { PhysicsWorld } from './world'
 import type {
   Pose2,
@@ -503,7 +507,290 @@ describe('세계의 거리·컬러 센서', () => {
     expect(raycasterFor(BIOBUZZ)).toBeInstanceOf(FieldRaycaster)
   })
 
+  it('6c 성능: 거리 2 + 컬러 2에 공 34개를 더해도 읽기 한 번의 중앙값 증가는 0.05 ms 안(기록, CI 상한 0.25 ms)', () => {
+    const preset = BIOBUZZ.startPresets.find((p) => p.key === 'redWallCenter')
+    if (!preset) throw new Error('redWallCenter')
+    const snap = snapRobotToStart(
+      robotSpec().robot.footprint,
+      preset,
+      BIOBUZZ.perimeter.innerHalf,
+      preset.along[1]
+    )
+    if (!snap.ok) throw new Error('tooWide')
+    const sensors = new FieldSensors(
+      BIOBUZZ,
+      [
+        distance('d0', mount(-1, { x: -HALF, y: 0, z: 0.14 }, Math.PI)),
+        distance('d1', mount(-1, { x: HALF, y: 0, z: 0.05 }, 0))
+      ],
+      [
+        color('c0', mount(-1, { x: HALF - 0.02, y: 0.1, z: 0.015 }, 0, -90 * DEG)),
+        color('c1', mount(-1, { x: HALF, y: 0, z: 0.05 }, 0))
+      ],
+      { enabled: false, seed: 0 }
+    )
+    // 시작 배치 전부(GARDEN 8 + FLOWER 16 + 위로 향한 CELL 6)와 자동 프리로드 넷 = 공 34개
+    const states = elementSpawns(
+      BIOBUZZ,
+      {
+        groups: ['garden', 'flower', 'hiveCell'],
+        preloads: [0, 1, 2, 3].map((k) => ({
+          kind: 'pollen' as const,
+          body: -1,
+          position: { x: HALF + 0.04, y: (k - 1.5) * 0.075, z: 0.036 }
+        }))
+      },
+      snap.pose,
+      restBodyFrames([]),
+      [false, false]
+    )
+    expect(states).toHaveLength(34)
+    const layer = ballLayerOfStates(states)
+    const chassis = planarFrame(snap.pose)
+    const frames = (): Frame3 => chassis
+    const put = (): void => {}
+    const none: number[] = []
+    const balls: number[] = []
+    // 번갈아 재서(캐시·JIT·클럭 변화가 같게) 중앙값 차를 낸다
+    for (let i = 0; i < 1100; i++) {
+      const t0 = performance.now()
+      sensors.read(frames, i * TICK, put)
+      const t1 = performance.now()
+      sensors.read(frames, i * TICK, put, undefined, () => layer)
+      const t2 = performance.now()
+      if (i >= 100) {
+        none.push(t1 - t0)
+        balls.push(t2 - t1)
+      }
+    }
+    const median = (a: number[]): number => a.sort((x, y) => x - y)[a.length >> 1]
+    const withBall = median(balls)
+    const without = median(none)
+    console.info(
+      `6c 센서 읽기(거리 2 + 컬러 2, 공 34): 공 없음 ${without.toFixed(4)} ms, 공 있음 ${withBall.toFixed(4)} ms, 증가 ${(withBall - without).toFixed(4)} ms (목표 0.05 ms)`
+    )
+    expect(withBall - without).toBeLessThan(0.25)
+    expect(withBall).toBeLessThan(5)
+  })
+
   it('컬러 배경 값은 세계 방어 값과 같다', () => {
     expect(COLOR_BACKGROUND_READING).toMatchObject({ red: 79, green: 85, blue: 55, proximity: 27 })
+  })
+})
+
+// 6c: 경기 요소 공이 있는 세계의 거리·컬러 센서와 웹캠. 공 층은 틱 경계의 공 상태(ElementWorld.rayLayer)다.
+describe('세계의 센서가 보는 공(6c)', () => {
+  const R = 0.03555
+  const biobuzzCaster = raycasterFor(BIOBUZZ)
+  // 동역학 없는 로봇(시작 (0, 0), 요 0)과 그 위 높이 0.5 m 앞을 보는 센서: 바닥·벽·구조물에 닿지 않는다
+  const base = ballWorldSpec()
+  const FRONT = mount(-1, { x: HALF, y: 0, z: 0.5 })
+  const scene = (change: Partial<WorldSpec> = {}): WorldSpec => ({
+    ...base,
+    robot: { ...base.robot, start: { x: 0, y: 0, yaw: 0 } },
+    distanceSensors: [distance('front', FRONT)],
+    colorSensors: [color('col', FRONT)],
+    ...change
+  })
+  const chassisPose = (world: PhysicsWorld, m: SensorMount): SensorPose =>
+    sensorPose(planarFrame(world.pose()), m)
+
+  it('첫 틱: 렌즈 앞 프리로드 공을 거리·컬러 센서가 본다(= 공 층을 얹은 모델 값, 공이 없을 때와 다르다)', () => {
+    const preload = {
+      kind: 'pollen' as const,
+      body: -1,
+      position: { x: HALF + 0.1 + R, y: 0, z: 0.5 }
+    }
+    const withBall = new PhysicsWorld(scene({ elements: { groups: [], preloads: [preload] } }))
+    const input = withBall.step(0, {})
+    const state = withBall.elementTickState()
+    if (state === null) throw new Error('공 층')
+    const pose = chassisPose(withBall, FRONT)
+    const layered = withBalls(biobuzzCaster, BIOBUZZ, state)
+    const expectedRange = readRangeSensor(layered, pose)
+    const expectedColor = readColorSensor(layered, pose)
+    // 공이 있는 값은 모델과 비트까지 같고 정적 값(먼 벽 너머 범위 밖)과 다르다
+    expect(input.front.distance).toBe(expectedRange.distance)
+    expect(input.front.distance).toBeCloseTo(0.103, 2)
+    expect(readRangeSensor(biobuzzCaster, pose).distance).toBeNull()
+    expect([input.col.red, input.col.green, input.col.blue, input.col.proximity]).toEqual([
+      expectedColor.red,
+      expectedColor.green,
+      expectedColor.blue,
+      expectedColor.proximity
+    ])
+    expect(expectedColor.proximity).toBeGreaterThan(27)
+    // 같은 장면에서 공을 뺀 세계(elements 칸 없음)는 정적 값이다
+    const noBall = new PhysicsWorld(scene({ elements: undefined }))
+    const plain = noBall.step(0, {})
+    expect(plain.front.distance).toBeNull()
+    expect(plain.col).toEqual({ red: 79, green: 85, blue: 55, proximity: 27 })
+    // 경기 요소를 켜도 공이 센서 원뿔 밖이면 입력이 바이트까지 같다
+    const away = new PhysicsWorld(
+      scene({
+        elements: {
+          groups: ['garden'],
+          preloads: []
+        }
+      })
+    )
+    const awayPlain = new PhysicsWorld(scene({ elements: undefined }))
+    for (let k = 0; k < 60; k++)
+      expect(away.step(k * TICK, {})).toEqual(awayPlain.step(k * TICK, {}))
+  })
+
+  // 바닥 위 공 높이(= 반지름)의 센서: 바닥을 구르는 공이 빔을 지나간다(중력 낙하가 없다). 센서 값은 공이 없으면 범위 밖이다
+  const LOW = mount(-1, { x: HALF, y: 0, z: R })
+
+  it('틱 경계의 공 상태를 읽는다: 매 틱 입력 = 그 틱 공 층의 모델 값(굴러 지나가는 공)', () => {
+    // 센서 앞 0.3 m 지점을 옆(+y)으로 1.5 m/s로 굴러 지나가는 공
+    const initial = [
+      ball('pollen', { x: HALF + 0.3, y: -0.4, z: R }, { velocity: { x: 0, y: 1.5, z: 0 } })
+    ]
+    const world = new PhysicsWorld(
+      scene({ distanceSensors: [distance('front', LOW)], colorSensors: [color('col', LOW)] }),
+      { elements: { initial } }
+    )
+    let sentRange: number | null | undefined
+    let sentRed: unknown
+    let nulls = 0
+    let numbers = 0
+    for (let k = 0; k <= 160; k++) {
+      const input = world.step(k * TICK, {})
+      if (input.front && 'distance' in input.front)
+        sentRange = input.front.distance as number | null
+      if (input.col && 'red' in input.col) sentRed = input.col.red
+      const state = world.elementTickState()
+      if (state === null) throw new Error('공 층')
+      const pose = chassisPose(world, LOW)
+      const layered = withBalls(biobuzzCaster, BIOBUZZ, state)
+      expect(sentRange).toBe(readRangeSensor(layered, pose).distance)
+      expect(sentRed).toBe(readColorSensor(layered, pose).red)
+      if (sentRange === null) nulls++
+      else numbers++
+    }
+    // 공이 빔에 들어왔다 나간다
+    expect(nulls).toBeGreaterThan(10)
+    expect(numbers).toBeGreaterThan(10)
+  })
+
+  it('빠른 공(≳ 6 m/s)은 틱 사이에 빔을 가로질러도 읽기가 놓친다(틱 경계 표본만 본다, 알려진 한계)', () => {
+    // 센서 앞 0.15 m를 −y에서 +y로 센서 높이(0.5 m)로 40 m/s(틱마다 약 0.2 m)로 지나간다: 표본 간격이 빔 폭(약 ±0.07 m)보다
+    // 넓어 어떤 틱 경계에도 공이 빔 안이 아니다(낙하는 14틱에 2 cm)
+    const fly = (
+      speed: number,
+      y0: number
+    ): { seen: number; crossed: boolean; nearest: number } => {
+      const initial = [
+        ball(
+          'pollen',
+          { x: HALF + 0.15 + R, y: y0, z: 0.5 },
+          { velocity: { x: 0, y: speed, z: 0 } }
+        )
+      ]
+      const world = new PhysicsWorld(scene({ colorSensors: [] }), { elements: { initial } })
+      let seen = 0
+      let nearest = Infinity
+      let before = false
+      let after = false
+      for (let k = 0; k < 14; k++) {
+        const input = world.step(k * TICK, {})
+        if (typeof input.front?.distance === 'number') seen++
+        const y = world.elementSnapshot()?.[0].position.y ?? 0
+        nearest = Math.min(nearest, Math.abs(y))
+        if (y < -0.07) before = true
+        if (y > 0.07) after = true
+      }
+      return { seen, crossed: before && after, nearest }
+    }
+    const fast = fly(40, -0.875)
+    expect(fast.crossed).toBe(true)
+    expect(fast.nearest).toBeGreaterThan(0.08)
+    expect(fast.seen).toBe(0)
+    // 같은 높이를 1.5 m/s로 빔 안에서 가면 보인다
+    expect(fly(1.5, -0.05).seen).toBeGreaterThan(0)
+  })
+
+  it('웹캠: 렌즈 앞 프리로드 공이 태그를 가리고, 프레임의 tags = 그 틱 공 층의 가림 판정', () => {
+    const start = { x: BIOBUZZ.perimeter.innerHalf - HALF, y: -0.32385, yaw: Math.PI }
+    const lensMount = mount(-1, { x: HALF, y: 0, z: 0.3 }, 0, Math.PI / 6)
+    const camera = { device: 'cam', mount: lensMount, model: 'logitechC920' as const }
+    const out = {
+      cam: {
+        serialNumber: 'X',
+        state: 'STREAMING',
+        streaming: true,
+        width: 640,
+        height: 480,
+        aprilTag: true,
+        family: 'TAG_36h11',
+        decimation: 3
+      }
+    }
+    // 렌즈 앞 0.2 m 축 위(로봇 좌표)에 큰 공 대신 POLLEN 둘을 나란히 놓아 가운데 태그만 가린다
+    const axis = { x: Math.cos(Math.PI / 6), z: Math.sin(Math.PI / 6) }
+    const preloads = [0].map(() => ({
+      kind: 'pollen' as const,
+      body: -1,
+      position: { x: HALF + axis.x * 0.12, y: 0, z: 0.3 + axis.z * 0.12 }
+    }))
+    const spec = (withElements: boolean): WorldSpec => ({
+      ...base,
+      field: { season: 'biobuzz', hiveTipped: [false, false] },
+      robot: { ...base.robot, start },
+      distanceSensors: [],
+      colorSensors: [],
+      cameras: [camera],
+      elements: withElements ? { groups: [], preloads } : undefined
+    })
+    const vision = new FieldVision(BIOBUZZ, [false, false])
+    const tagIds = (tags: unknown): number[] => (tags as number[]).filter((_, i) => i % 9 === 0)
+    const withBall = new PhysicsWorld(spec(true))
+    const without = new PhysicsWorld(spec(false))
+    let last: unknown = []
+    let lastPlain: unknown = []
+    let frames = 0
+    let hidden = 0
+    for (let k = 0; k <= 60; k++) {
+      const t = k * TICK
+      const a = withBall.step(t, out)
+      const b = without.step(t, out)
+      if (a.cam?.tags !== undefined) last = a.cam.tags
+      if (b.cam?.tags !== undefined) lastPlain = b.cam.tags
+      if (a.cam?.frameNanos === undefined) continue
+      frames++
+      // 독립 계산: 그 틱 경계의 공 층으로 같은 렌즈 자세를 판정
+      const state = withBall.elementTickState()
+      if (state === null) throw new Error('공 층')
+      const observed = vision.observe(
+        sensorPose(planarFrame(withBall.pose()), lensMount),
+        'logitechC920',
+        640,
+        480,
+        3,
+        null,
+        state
+      )
+      expect(last).toEqual(tagsInput(observed, 'cam', t, { enabled: false, seed: 0 }))
+      // 공은 태그를 가리기만 한다
+      for (const id of tagIds(last)) expect(tagIds(lastPlain)).toContain(id)
+      if (tagIds(last).length < tagIds(lastPlain).length) hidden++
+    }
+    expect(frames).toBeGreaterThanOrEqual(1)
+    expect(tagIds(lastPlain)).toEqual([30, 31, 34, 35, 36, 37])
+    expect(hidden).toBeGreaterThan(0)
+  })
+
+  it('공이 있어도 센서가 보지 않는 곳을 향하면 입력이 공 없는 세계와 바이트까지 같다', () => {
+    const away = mount(-1, { x: -HALF, y: 0, z: 0.1 }, Math.PI)
+    const s = (withElements: boolean): WorldSpec =>
+      scene({
+        distanceSensors: [distance('back', away)],
+        colorSensors: [color('backCol', away)],
+        elements: withElements ? { groups: ['garden'], preloads: [] } : undefined
+      })
+    const a = new PhysicsWorld(s(true))
+    const b = new PhysicsWorld(s(false))
+    for (let k = 0; k < 80; k++) expect(a.step(k * TICK, {})).toEqual(b.step(k * TICK, {}))
   })
 })

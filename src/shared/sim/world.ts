@@ -1,5 +1,6 @@
 import type { SimNoticeCode } from '../play'
 import type { DeviceValues } from '../sidecarProtocol'
+import type { BallRays } from './ballRays'
 import { compose, inverse, twistBetween, wrapAngle, type Twist } from './drivetrain'
 import {
   DcGearMotor,
@@ -929,9 +930,19 @@ export class PhysicsWorld {
     if (this.sensors || this.cameras) {
       const frames = this.sensorFrames()
       const notify = (detail: string): void => this.notify('worldError', { detail })
-      this.sensors?.read(frames, tNanos, put, notify)
-      this.cameras?.read(frames, tPrev, tNanos, this.outputsPrev, put, notify, () =>
-        this.elements ? this.elements.hiveAngles() : null
+      // 6c: 센서·카메라가 볼 공 층(틱 경계 상태, 읽는 쪽이 필요할 때만 부른다). 공이 없는 세계는 넘기지 않아 새 문장이 돌지 않는다
+      const elements = this.elements
+      const balls = elements ? (): BallRays | null => elements.rayLayer() : undefined
+      this.sensors?.read(frames, tNanos, put, notify, balls)
+      this.cameras?.read(
+        frames,
+        tPrev,
+        tNanos,
+        this.outputsPrev,
+        put,
+        notify,
+        () => (this.elements ? this.elements.hiveAngles() : null),
+        balls
       )
     }
     return state
