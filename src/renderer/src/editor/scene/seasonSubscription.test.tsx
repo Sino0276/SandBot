@@ -289,3 +289,77 @@ describe('시즌 문자열 구독(B12)', () => {
     )
   })
 })
+
+// 6c: 센서·웹캠이 보는 공 층은 개인 실행 설정 gameElements와 HIVE 시작 상태(위로 향한 CELL의 NECTAR)로 정해진다. 그 둘을 바꾸면
+// 다시 계산하고, 시즌 문자열만 구독한다는 약속(필드 CAD 편집에는 다시 계산하지 않음)은 그대로다.
+async function expectSettingsRecompute(element: ReactNode, calls: () => number): Promise<void> {
+  await act(async () => {
+    root.render(element)
+  })
+  const first = calls()
+  expect(first).toBeGreaterThan(0)
+  // 필드 CAD 편집(시즌은 그대로)은 다시 계산하지 않는다
+  await step(() => useSceneStore.getState().setFieldVisual(VISUAL))
+  await step(() => useSceneStore.getState().setFieldVisual(null))
+  expect(calls()).toBe(first)
+  // 경기 요소를 끄고 켜면 다시 계산한다
+  await step(() => usePlayStore.getState().updateSettings({ gameElements: false }))
+  const off = calls()
+  expect(off).toBeGreaterThan(first)
+  await step(() => usePlayStore.getState().updateSettings({ gameElements: true }))
+  const on = calls()
+  expect(on).toBeGreaterThan(off)
+  // HIVE 시작 상태를 바꾸면 다시 계산한다
+  await step(() =>
+    usePlayStore.getState().updateSettings({ hiveState: { red: 'tipped', blue: 'start' } })
+  )
+  const tipped = calls()
+  expect(tipped).toBeGreaterThan(on)
+  // 관계없는 설정(속도)은 다시 계산하지 않는다
+  await step(() => usePlayStore.getState().updateSettings({ speed: 2 }))
+  expect(calls()).toBe(tipped)
+}
+
+describe('경기 요소 설정 구독(6c)', () => {
+  it('센서 카드의 편집 자세 값(sensorReadingModel)', async () => {
+    vi.mocked(sensorReading.sensorReadingModel).mockClear()
+    await expectSettingsRecompute(
+      <ComponentCard
+        objects={SCENE}
+        objectId="front"
+        component={DISTANCE}
+        siblings={[]}
+        objectOptions={{}}
+        expansionHubEnabled={false}
+        issues={[]}
+      />,
+      () => count(sensorReading.sensorReadingModel)
+    )
+  })
+
+  it('웹캠 카드의 편집 자세 값(cameraReadingModel)', async () => {
+    vi.mocked(cameraReading.cameraReadingModel).mockClear()
+    await expectSettingsRecompute(
+      <ComponentCard
+        objects={SCENE}
+        objectId="front"
+        component={WEBCAM}
+        siblings={[]}
+        objectOptions={{}}
+        expansionHubEnabled={false}
+        issues={[]}
+      />,
+      () => count(cameraReading.cameraReadingModel)
+    )
+  })
+
+  it('센서 기즈모(sensorGizmoPose)', async () => {
+    vi.mocked(sensorGizmo.sensorGizmoPose).mockClear()
+    await expectSettingsRecompute(<SensorGizmos />, () => count(sensorGizmo.sensorGizmoPose))
+  })
+
+  it('카메라 기즈모(cameraGizmoPose)', async () => {
+    vi.mocked(cameraGizmo.cameraGizmoPose).mockClear()
+    await expectSettingsRecompute(<CameraGizmos />, () => count(cameraGizmo.cameraGizmoPose))
+  })
+})

@@ -2,6 +2,9 @@ import i18n from 'i18next'
 import { BoxGeometry, Vector3 } from 'three'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { simulationWorld } from '../../../main/sidecar/world'
+import { withBalls } from '../../../shared/sim/ballRays'
+import type { RayCaster } from '../../../shared/sim/fieldRaycast'
+import { FieldVision, type TagObservation } from '../../../shared/sim/vision'
 import { MAX_DASH_TEXT, type DashConfigNode } from '../../../shared/dashboard'
 import { generatedHash } from '../../../shared/generatedFiles'
 import { motorType, rotationSign } from '../../../shared/sim/motorTypes'
@@ -23,6 +26,8 @@ import { cancelNotice, runNoticeAction, useNoticeStore } from '../editor/noticeS
 import { propertyDefaults } from '../hardware/catalog'
 import { generateTeamCodeFiles } from '../hardware/generate'
 import { sensorSelfHit } from '../editor/hardware/sensorSelfHit'
+import { ballLayerFor } from './worldElements'
+import { WORLD_INFO_NOTICES } from './worldSpec'
 import { saveProject } from '../project/projectActions'
 import { disposeGeometry, registerGeometry } from '../scene/geometryRegistry'
 import { useProjectStore } from '../project/projectStore'
@@ -73,8 +78,14 @@ import { DEFAULT_CODE_UNITS as SDK_UNITS } from '../scene/projectSettings'
 
 // 실행 흐름(playActions)을 window.api 모의로 시험한다. 저장(projectActions)은 모의로 바꾼다.
 vi.mock('../project/projectActions', () => ({ saveProject: vi.fn(async () => true) }))
+// 6c: 센서·웹캠이 보는 공 층 연결 시험은 withBalls를 가로챈다(공의 기하는 shared 쪽 시험이 맡는다). 가로채지 않을 때는 실제 함수다.
+vi.mock('../../../shared/sim/ballRays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../shared/sim/ballRays')>()
+  return { ...actual, withBalls: vi.fn(actual.withBalls) }
+})
 // 자기 로봇 가림(갈래 C가 BVH로 구현)은 시험 이중으로 바꾼다(기본: 가림 없음, spec-4c B11)
 vi.mock('../editor/hardware/sensorSelfHit', () => ({ sensorSelfHit: vi.fn(() => null) }))
+vi.mock('../editor/hardware/cameraSelfHit', () => ({ cameraSelfHit: vi.fn(() => null) }))
 
 const P = 'src/main/java/org/firstinspires/ftc/teamcode/'
 
@@ -1110,6 +1121,179 @@ describe('INIT의 센서', () => {
     await initPlay()
     expect(lastRequest().world).toBeNull()
     expect(usePlayStore.getState().run!.sensors).toEqual([])
+  })
+})
+
+// 6c: INIT이 센서·웹캠이 t = 0에 볼 공 층을 실행 설정(경기 요소·시즌·HIVE 시작 상태)으로 만들어 자기 가림 reach와 Console 안내에 쓴다
+describe('INIT의 센서·웹캠과 공 층(6c)', () => {
+  const part = (
+    id: string,
+    position: [number, number, number],
+    component: HardwareComponent
+  ): SceneObject => ({
+    id,
+    name: id,
+    kind: 'part',
+    parentId: 'bot',
+    transform: { position, rotation: [0, 0, 0] },
+    visual: { type: 'mesh', geometryId: 'g:ballSensorBox', color: [1, 1, 1] },
+    components: [component]
+  })
+  const sensor = (
+    id: string,
+    type: 'distanceSensor' | 'colorSensor',
+    name: string
+  ): HardwareComponent => ({
+    id,
+    type,
+    name,
+    hub: 'controlHub',
+    port: 0,
+    props: propertyDefaults(type)
+  })
+  const webcam: HardwareComponent = {
+    id: 'wc',
+    type: 'webcam',
+    name: 'Webcam 1',
+    hub: 'controlHub',
+    port: 0,
+    props: { ...propertyDefaults('webcam'), serialNumber: 'SN1' }
+  }
+  const scene = (): SceneObjects => ({
+    ...SCENE,
+    front: part('front', [0.2, 0, 0.1], sensor('ds', 'distanceSensor', 'frontDist')),
+    floor: part('floor', [0.1, 0, 0.03], sensor('cs', 'colorSensor', 'floorColor')),
+    cam: part('cam', [0, 0.1, 0.2], webcam)
+  })
+  // 모든 광선이 센서 앞 5 cm에서 POLLEN 공에 맞는 가짜 캐스터
+  const ballCaster: RayCaster = {
+    cast: () => ({
+      t: 0.05,
+      cosIncidence: 1,
+      rgb: [0.65, 0.55, 0.08],
+      nir: 0.7,
+      surface: { kind: 'ball', index: 0, element: 'pollen' }
+    }),
+    blocked: () => false,
+    panelMirrors: () => []
+  }
+  const entriesOf = (key: string): unknown[] =>
+    usePlayStore.getState().entries.filter((entry) => entry.type === 'notice' && entry.key === key)
+  const layersPassed = (): unknown[] =>
+    vi.mocked(withBalls).mock.calls.map((call) => call[2] ?? null)
+
+  beforeEach(() => {
+    registerGeometry('g:ballSensorBox', new BoxGeometry(0.02, 0.02, 0.02))
+    vi.mocked(sensorSelfHit).mockReset()
+    vi.mocked(sensorSelfHit).mockReturnValue(null)
+    vi.mocked(withBalls).mockClear()
+    useSceneStore.setState({ objects: scene(), field: { season: 'biobuzz' } })
+  })
+  afterEach(() => {
+    disposeGeometry('g:ballSensorBox')
+    vi.mocked(withBalls).mockReset()
+    vi.restoreAllMocks()
+  })
+
+  it('층은 실행 설정으로 만든 센서의 로봇 층이고(경기 요소 켬·시즌·HIVE 시작 상태), 자기 가림 reach는 공이 보이는 거리다', async () => {
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? ballCaster : caster
+    )
+    usePlayStore.getState().updateSettings({ hiveState: { red: 'tipped', blue: 'start' } })
+    await initPlay()
+    const expected = ballLayerFor(scene(), 'bot', {
+      season: 'biobuzz',
+      hiveTipped: [true, false],
+      gameElements: true
+    })!
+    const layers = layersPassed().filter((layer) => layer !== null) as NonNullable<
+      typeof expected
+    >[]
+    expect(layers.length).toBeGreaterThan(0)
+    for (const layer of layers) {
+      expect(layer.count).toBe(expected.count)
+      expect([...layer.centers]).toEqual([...expected.centers])
+    }
+    // 거리·컬러 센서의 reach(편집 자세 값의 거리): 공이 5 cm 앞에서 보인다(컬러는 REV 상한 6 in 안)
+    const reaches = vi.mocked(sensorSelfHit).mock.calls.map((call) => [call[2], call[5]])
+    expect(reaches).toHaveLength(2)
+    for (const [, reach] of reaches) expect(reach as number).toBeCloseTo(0.05, 2)
+  })
+
+  it('안내(info): 센서가 맞는 면이 공이면 worldSensorSeesBall, 센서 경고 순서(하이어라키)를 따른다', async () => {
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? ballCaster : caster
+    )
+    await initPlay()
+    const seen = entriesOf('worldSensorSeesBall') as { params: Record<string, unknown> }[]
+    // ball은 공 종류의 표시 글자다(이 시험은 i18n을 초기화하지 않아 글자는 worldSensors.test.ts가 본다)
+    expect(seen.map((entry) => entry.params.name)).toEqual(['frontDist', 'floorColor'])
+    for (const entry of seen) expect(Object.keys(entry.params).sort()).toEqual(['ball', 'name'])
+    for (const entry of seen) expect(entry).toMatchObject({ level: 'info' })
+    // 안내가 아닌 세계 경고는 그대로 경고 수준이다
+    const worldNotices = usePlayStore
+      .getState()
+      .entries.filter((entry) => entry.type === 'notice' && entry.key.startsWith('world'))
+    for (const entry of worldNotices)
+      if (entry.type === 'notice' && !WORLD_INFO_NOTICES.has(entry.key as never))
+        expect(entry.level).toBe('warning')
+  })
+
+  it('경기 요소를 끄면 층도 안내도 없다(공 없는 필드)', async () => {
+    vi.mocked(withBalls).mockImplementation((caster, _field, balls) =>
+      balls ? ballCaster : caster
+    )
+    usePlayStore.getState().updateSettings({ gameElements: false })
+    await initPlay()
+    expect(layersPassed().every((layer) => layer === null)).toBe(true)
+    expect(entriesOf('worldSensorSeesBall')).toEqual([])
+    expect(entriesOf('worldCameraSeesBall')).toEqual([])
+    // 'none' 시즌도 같다
+    useSceneStore.setState({ field: { season: 'none' } })
+    usePlayStore.getState().updateSettings({ gameElements: true })
+    vi.mocked(withBalls).mockClear()
+    handlePlayEvent(
+      event({ type: 'finished', tNanos: 1, reason: 'stopped', detail: '', preselectTeleOp: '' })
+    )
+    await initPlay()
+    expect(layersPassed().every((layer) => layer === null)).toBe(true)
+    expect(entriesOf('worldSensorSeesBall')).toEqual([])
+  })
+
+  it('웹캠: 공 없이는 보이고 공 때문에 가려진 태그만 worldCameraSeesBall { name, tags }(info)', async () => {
+    const observation = (
+      id: number,
+      visible: boolean,
+      rejection: TagObservation['rejection'] = null
+    ): TagObservation => ({
+      id,
+      corners: [0, 0, 0, 0, 0, 0, 0, 0],
+      shortSide: visible ? 20 : 0,
+      visible,
+      rejection
+    })
+    vi.spyOn(FieldVision.prototype, 'observe').mockImplementation(
+      (_pose, _model, _w, _h, _d, _hive, balls) =>
+        balls
+          ? [
+              observation(34, false, 'occluded'),
+              observation(35, false, 'occluded'),
+              observation(36, false, 'occluded')
+            ]
+          : [observation(34, true), observation(35, true), observation(36, false, 'occluded')]
+    )
+    await initPlay()
+    expect(entriesOf('worldCameraSeesBall')).toMatchObject([
+      { level: 'info', params: { name: 'Webcam 1', tags: '34·35' } }
+    ])
+    // 끄면 판정하지 않는다
+    handlePlayEvent(
+      event({ type: 'finished', tNanos: 1, reason: 'stopped', detail: '', preselectTeleOp: '' })
+    )
+    usePlayStore.getState().updateSettings({ gameElements: false })
+    usePlayStore.setState({ entries: [] })
+    await initPlay()
+    expect(entriesOf('worldCameraSeesBall')).toEqual([])
   })
 })
 
