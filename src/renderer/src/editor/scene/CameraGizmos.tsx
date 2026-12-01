@@ -18,6 +18,7 @@ import { DEFAULT_DECIMATION } from '../../../../shared/sim/vision'
 import type { Vec3 as SimVec3 } from '../../../../shared/sim/worldSpec'
 import { simPoseOf, usePlayStore } from '../../play/playStore'
 import { cameraExclusions } from '../../play/worldCameras'
+import { ballLayerFor } from '../../play/worldElements'
 import { objectLocalBounds } from '../../scene/localBounds'
 import type { SceneObjects } from '../../scene/model'
 import { useSceneStore } from '../../scene/sceneStore'
@@ -188,6 +189,8 @@ function CameraGizmo({
   const docSeason = useSceneStore((state) => state.field.season)
   const revision = useSceneStore((state) => state.geometryRevision)
   const hiveState = usePlayStore((state) => state.settings.hiveState)
+  // 태그를 가리는 공 층(6c)을 정하는 개인 실행 설정(인스펙터 줄과 같은 원천)
+  const gameElements = usePlayStore((state) => state.settings.gameElements)
   // 기즈모가 쓰는 실행 값만 구독한다(4c SensorGizmos와 같은 이유: 텔레메트리·장치마다 run이 새 객체가 되어도 그대로)
   const runKey = usePlayStore(
     useShallow((state) => {
@@ -227,6 +230,11 @@ function CameraGizmo({
     const season = locked?.season ?? documentSeasonId({ season: docSeason })
     const hiveTipped = locked?.hiveTipped ?? hiveTippedOf(hiveState)
     const spec = resolveSeason(season)
+    // 공 층(6c, spec-6c §3): 표시 자세를 따르는 층(관절 미리보기가 그 관절 하위 팀 Preload Slot을 옮긴다). 실행이 필드를 잠그면
+    // 정적 필드만 본다(실시간 값은 장치 탭)
+    const balls = locked
+      ? null
+      : ballLayerFor(objects, target.robotId, { season, hiveTipped, gameElements }, preview)
     const lens = trueIntrinsics(pose.model, PREVIEW_WIDTH, PREVIEW_HEIGHT)
     // 태그는 편집·미리보기 자세에서만(실행 중인 로봇은 숨김). 구성에 없는 웹캠(notConfigured)은 회색이지만 인스펙터 줄처럼
     // 보이는 태그를 그린다(시리얼을 넣기 전에도 조준을 맞출 수 있게)
@@ -237,7 +245,9 @@ function CameraGizmo({
           pose.model,
           PREVIEW_WIDTH,
           PREVIEW_HEIGHT,
-          DEFAULT_DECIMATION
+          DEFAULT_DECIMATION,
+          null,
+          balls
         )
       : null
     return cameraGizmoGeometry({
@@ -249,7 +259,7 @@ function CameraGizmo({
       excluded: exclusion !== null,
       tags: observations ? { field: spec, hiveTipped, observations } : null
     })
-  }, [objects, docSeason, revision, hiveState, runKey, simPose, preview, target])
+  }, [objects, docSeason, revision, hiveState, gameElements, runKey, simPose, preview, target])
   useEffect(() => {
     invalidate()
     return () => invalidate()

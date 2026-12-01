@@ -229,18 +229,25 @@ export function buildWorldCameras(input: WorldCamerasInput): WorldCamerasResult 
 // 인스펙터 줄만).
 export type CameraSelfHitCheck = (camera: WorldCameraEntry) => SelfHit | null
 
+// 6c: 편집 자세(t = 0)에서 공이 가리는 태그 id(공 없이는 보이는데 공 층을 얹으면 가림으로 놓치는 것, 오름차순). INIT은
+// editor/hardware/cameraReading.ts tagsHiddenByBalls로 만들고 시험은 이중을 넘긴다. 없거나 []이면 알리지 않는다
+export type CameraBallCheck = (camera: WorldCameraEntry) => readonly number[]
+
 // INIT의 웹캠 Console 경고(spec-4d §4 C, playActions.worldFor가 센서 경고 뒤에). 형상 조회를 넘긴 빌더 결과에만 쓴다(로봇
 // 카드 경로는 형상이 없어 내지 않는다). 웹캠은 하이어라키 순서(세계 설명 cameras 순서)이고 웹캠마다 이 순서다:
 // - worldCameraOnRobot: robot·CAD 루트에 붙음(피벗을 렌즈로)
 // - worldCameraNoHousing: 형상이 없거나 읽는 중이라 피벗을 렌즈로(robot·CAD 루트가 아닐 때)
 // - worldCameraFarHousing { distance }: 렌즈(하우징 앞면)가 피벗에서 SENSOR_HOUSING_WARN보다 멂(distance는 표시 단위 글자)
 // - worldCameraSelfHit { part }: 자기 로봇 파트가 광축을 가림
+// - worldCameraSeesBall { name, tags }(6c, hiddenByBalls가 태그를 낼 때만, 안내): t = 0에 경기 요소 공(시작 배치·프리로드, 자동
+//   프리로드 포함)이 가리는 태그("34·35" 꼴 글자)
 // spec이 없으면 그대로 둔다(시뮬레이터 없이 실행).
 export function withCameraWarnings(
   result: WorldSpecResult,
   objects: SceneObjects,
   formatDistance: (meters: number) => string,
-  selfHit: CameraSelfHitCheck
+  selfHit: CameraSelfHitCheck,
+  hiddenByBalls?: CameraBallCheck
 ): WorldSpecResult {
   if (!result.spec) return result
   const warnings = [...result.warnings]
@@ -261,6 +268,12 @@ export function withCameraWarnings(
       warnings.push({
         key: 'worldCameraSelfHit',
         params: { name, part: objects[hit.partId]?.name ?? hit.partId }
+      })
+    const hidden = hiddenByBalls?.(camera) ?? []
+    if (hidden.length > 0)
+      warnings.push({
+        key: 'worldCameraSeesBall',
+        params: { name, tags: hidden.join('·') }
       })
   }
   return { ...result, warnings }

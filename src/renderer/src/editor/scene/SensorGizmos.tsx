@@ -15,6 +15,7 @@ import {
   Vector3,
   type LineSegments
 } from 'three'
+import { withBalls } from '../../../../shared/sim/ballRays'
 import { readColorSensor, type ColorReading } from '../../../../shared/sim/colorSensor'
 import { raycasterFor } from '../../../../shared/sim/fieldRaycast'
 import { readRangeSensor, type RangeReading } from '../../../../shared/sim/rangeSensor'
@@ -23,12 +24,13 @@ import { sensorPoseFromMatrix, type SensorPose } from '../../../../shared/sim/se
 import type { Vec3 as SimVec3 } from '../../../../shared/sim/worldSpec'
 import { sensorAim, sensorMountInRobot } from '../../hardware/mounting'
 import { simPoseOf, usePlayStore } from '../../play/playStore'
+import { ballLayerFor } from '../../play/worldElements'
 import { sensorExclusions } from '../../play/worldSensors'
 import { objectLocalBounds } from '../../scene/localBounds'
 import type { SceneObjects } from '../../scene/model'
 import { useSceneStore } from '../../scene/sceneStore'
 import { useEditorStore } from '../editorStore'
-import { documentSeasonId, lockedRunField, runLocksField } from '../field/fieldDisplay'
+import { documentSeasonId, hiveTippedOf, runLocksField } from '../field/fieldDisplay'
 import {
   SELF_HIT_COLOR_REACH,
   SELF_HIT_DISTANCE_REACH,
@@ -288,6 +290,9 @@ function SensorGizmo({
     return current && current.robotId === target.robotId ? current : null
   })
   const preview = useJointPreviewStore()
+  // 공 층(6c)을 정하는 개인 실행 설정(인스펙터 값 줄과 같은 원천: 경기 요소 켬·HIVE 시작 상태)
+  const gameElements = usePlayStore((state) => state.settings.gameElements)
+  const hiveState = usePlayStore((state) => state.settings.hiveState)
   const refresh = useSelfHitRefresh()
   const invalidate = useThree((state) => state.invalidate)
   const geometry = useMemo(() => {
@@ -299,8 +304,26 @@ function SensorGizmo({
     const play = { run, simPose }
     const pose = sensorGizmoPose(objects, target, play, preview, bounds)
     if (!pose) return null
-    const season = lockedRunField(run)?.season ?? documentSeasonId({ season: docSeason })
-    const caster = raycasterFor(resolveSeason(season))
+    const locked = runLocksField(run) ? run.field : null
+    const season = locked?.season ?? documentSeasonId({ season: docSeason })
+    const field = resolveSeason(season)
+    const staticCaster = raycasterFor(field)
+    // 공 층(6c, spec-6c §3): 편집 자세 값(자기 가림 reach)은 인스펙터 줄과 같은 층(관절 0, 미리보기 없음), 그리는 광선·값은 표시
+    // 자세를 따르는 층(관절 미리보기가 그 관절 하위 팀 Preload Slot을 옮긴다). 실행이 필드를 잠그면 정적 필드만 그린다(실시간
+    // 값은 장치 탭, 60 Hz 공을 구독하지 않는다)
+    const ballOptions = {
+      season,
+      hiveTipped: locked?.hiveTipped ?? hiveTippedOf(hiveState),
+      gameElements: locked ? locked.gameElements : gameElements
+    }
+    const editBalls = ballLayerFor(objects, target.robotId, ballOptions)
+    const drawBalls = locked
+      ? null
+      : Object.keys(preview.values).length > 0
+        ? ballLayerFor(objects, target.robotId, ballOptions, preview)
+        : editBalls
+    const caster = withBalls(staticCaster, field, drawBalls)
+    const editCaster = drawBalls === editBalls ? caster : withBalls(staticCaster, field, editBalls)
     // 실행이 잠근 로봇인데 run.sensors에 없는 센서는 시뮬레이터가 쓰지 않는다(빠졌거나 INIT 뒤에 붙임)
     const excluded =
       pose.source === 'run'
@@ -330,11 +353,11 @@ function SensorGizmo({
       if (mount) {
         const editPose = sensorEditPose(objects, target.robotId, mount)
         editReading =
-          reading && samePose(editPose, sensorPose)
+          reading && drawBalls === editBalls && samePose(editPose, sensorPose)
             ? reading
             : target.type === 'distanceSensor'
-              ? readRangeSensor(caster, editPose)
-              : readColorSensor(caster, editPose)
+              ? readRangeSensor(editCaster, editPose)
+              : readColorSensor(editCaster, editPose)
       }
       const reach =
         editReading?.distance ??
@@ -362,7 +385,18 @@ function SensorGizmo({
       excluded,
       selfHitDistance
     })
-  }, [objects, docSeason, revision, runKey, simPose, preview, refresh, target])
+  }, [
+    objects,
+    docSeason,
+    revision,
+    runKey,
+    simPose,
+    preview,
+    gameElements,
+    hiveState,
+    refresh,
+    target
+  ])
   useEffect(() => {
     invalidate()
     return () => invalidate()
