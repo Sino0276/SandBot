@@ -715,7 +715,7 @@ JVM 인자(`src/main/sidecar/launch.ts` `javaArgs`): `-Xlog:disable -Xlog:all=wa
 | `dashCamera`                 | (없음)      | Dashboard 카메라 스트림은 시뮬레이션하지 않음                                                                                                                                         |
 | `dashImage`                  | (없음)      | Dashboard `sendImage`는 보이지 않음                                                                                                                                                   |
 | `rrTuningSaved`              | `path`      | Road Runner 튜닝 OpMode가 결과 JSON을 모의 저장소에 씀(`firstFolder` 기준 상대 경로). 호스트가 안전하면 절대 경로 `file`을 더한다(사이드카가 `file`을 보내면 남는 키라 프로토콜 오류) |
-| `visionProcessorUnsupported` | `processor` | AprilTag 처리기가 아닌 처리기는 프레임을 받지 않음                                                                                                                                    |
+| `visionProcessorUnsupported` | `processor` | AprilTag 처리기가 아닌 처리기는 프레임을 받지 않음(6c: Console 문구가 "시뮬레이터에는 카메라 영상이 없어 … 시뮬레이션하지 않습니다"로 바뀌었다. 동작·키는 그대로)                     |
 | `aprilTagNoFieldPose`        | `cluster`   | 묶음 metadata의 필드 자세가 0이라 robotPose가 묶음 틀 기준                                                                                                                            |
 | `visionSolverSubstituted`    | `solver`    | SQPNP·APRILTAG_BUILTIN 단일 태그를 ITERATIVE로 대신 풂                                                                                                                                |
 | `visionSolverStop`           | `solver`    | 그 풀이가 묶음을 풀지 못해 OpenCV 예외로 OpMode가 멈춤(error 바로 앞)                                                                                                                 |

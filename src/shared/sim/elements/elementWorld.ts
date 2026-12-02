@@ -7,6 +7,7 @@ import type {
   ElementPart,
   LcpState
 } from '../articulation'
+import type { BallRays } from '../ballRays'
 import { COLLISION_MARGIN, frictionTangent, OVERLAP_NOTICE_DEPTH } from '../bodyCollision'
 import {
   ballStaticShapes,
@@ -345,6 +346,9 @@ export class ElementWorld {
   private readonly height: number
   private readonly grid: BallGrid
   private readonly zones = new Map<SimElementKind, ReentryZone[]>()
+  // 센서·카메라가 볼 구 층(6c, rayLayer): 만들 때 한 번 만들고 centers·radii·kinds는 살아 있는 배열을 그대로 가리키며 flags만
+  // 부를 때마다 제자리에서 고친다(복사·할당 없음). 공이 없으면 null
+  private rayBalls: BallRays | null = null
 
   // 움직이는 HIVE(6b, FieldSpec.hives 순서, 시즌에 동역학이 있는 HIVE가 없으면 빈 배열)와 그 상태: 몸체 각 θ(rad, 멈춤 사이),
   // 각속도 ω(필드 +Y 둘레), 잠듦(1이면 ω = +0, 행·섬 자리가 없음), 잠들기 시간, 이 실행에서 넘어간 횟수, 쉬는 멈춤(−1 아래 lower,
@@ -1072,7 +1076,8 @@ export class ElementWorld {
 
   tickState(): ElementTickState {
     const flags = new Uint8Array(this.count)
-    for (let i = 0; i < this.count; i++) flags[i] = (this.asleep[i] ? 1 : 0) | (this.out[i] ? 2 : 0)
+    for (let i = 0; i < this.count; i++)
+      flags[i] = (this.asleep[i] ? ELEMENT_FLAG_ASLEEP : 0) | (this.out[i] ? ELEMENT_FLAG_OUT : 0)
     return {
       count: this.count,
       centers: Float64Array.from(this.pos),
@@ -1080,6 +1085,28 @@ export class ElementWorld {
       kinds: this.kinds.slice(),
       flags
     }
+  }
+
+  // 센서·카메라가 볼 구 층(6c, spec-6c §2): centers·radii·kinds는 살아 있는 상태 배열을 그대로 가리키고(복사 없음, 읽기만 한다) flags는
+  // 부를 때마다 제자리에서 새로 채운다(비트 1 잠듦, 비트 2 필드 밖). 같은 객체를 돌려주므로 틱을 넘어 쥐지 않는다. 공이 없으면
+  // null. tickState()·elementSnapshot()은 바뀌지 않는다(기준 해시 아홉·열째가 그 바이트를 센다)
+  rayLayer(): BallRays | null {
+    if (this.count === 0) return null
+    let layer = this.rayBalls
+    if (layer === null) {
+      layer = {
+        count: this.count,
+        centers: this.pos,
+        radii: this.radius,
+        kinds: this.kinds,
+        flags: new Uint8Array(this.count)
+      }
+      this.rayBalls = layer
+    }
+    const flags = layer.flags
+    for (let i = 0; i < this.count; i++)
+      flags[i] = (this.asleep[i] ? ELEMENT_FLAG_ASLEEP : 0) | (this.out[i] ? ELEMENT_FLAG_OUT : 0)
+    return layer
   }
 
   drainNotices(): ElementNotice[] {

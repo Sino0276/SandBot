@@ -1,4 +1,5 @@
 import type { DeviceValues } from '../sidecarProtocol'
+import type { BallRays } from './ballRays'
 import type { FieldSpec } from './seasons/fieldSpec'
 import { sensorPose, type Frame3 } from './sensorFrame'
 import { FieldVision, frameDue, readCameraOutputs, tagsInput } from './vision'
@@ -52,7 +53,8 @@ export class FieldCameras {
   // frames(body): 그 몸체의 필드 틀(−1 섀시, ≥ 0 관절 몸체). 몸체 틀을 쓰는 것은 프레임이 있는 틱의 스트리밍 중인 웹캠뿐이다
   // (관절 몸체 자세는 부르는 쪽이 처음 쓸 때 한 번 푼다). tPrev: 앞 틱 경계 시각(첫 step이면 null), tNanos: 이 틱 경계.
   // outputs: 이 틱의 사이드카 출력. notify(detail): 비유한 값을 막았을 때. hiveAngles(6b, spec-6b §6): 움직이는 HIVE의 지금
-  // 몸체 각 [빨강, 파랑](없거나 null이면 생성자의 HIVE 상태). 판정하는 프레임(프레임 틱의 스트리밍 중인 AprilTag 웹캠)에서만 부른다
+  // 몸체 각 [빨강, 파랑](없거나 null이면 생성자의 HIVE 상태). 판정하는 프레임(프레임 틱의 스트리밍 중인 AprilTag 웹캠)에서만 부른다.
+  // balls(6c, spec-6c §2): 태그 가림에 더하는 공 층. 같은 조건에서만 부른다(공 없는 세계는 null이거나 넘기지 않는다)
   read(
     frames: (body: number) => Frame3,
     tPrev: number | null,
@@ -60,7 +62,8 @@ export class FieldCameras {
     outputs: Record<string, DeviceValues>,
     put: CameraPut,
     notify: (detail: string) => void = () => {},
-    hiveAngles?: () => readonly [number, number] | null
+    hiveAngles?: () => readonly [number, number] | null,
+    balls?: () => BallRays | null
   ): void {
     // 격자는 모든 웹캠에 하나다(카메라마다 같다)
     const due = frameDue(tPrev, tNanos)
@@ -80,7 +83,8 @@ export class FieldCameras {
           out.width,
           out.height,
           out.decimation,
-          hiveAngles?.() ?? null
+          hiveAngles?.() ?? null,
+          balls?.() ?? null
         )
         tags = tagsInput(observed, camera.device, tNanos, this.noise)
         if (!allFinite(tags)) {

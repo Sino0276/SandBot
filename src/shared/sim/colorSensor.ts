@@ -1,4 +1,4 @@
-import { MAX_RAY_RANGE, type FieldRaycaster, type RayHit, type SurfaceRef } from './fieldRaycast'
+import { MAX_RAY_RANGE, type RayCaster, type RayHit, type SurfaceRef } from './fieldRaycast'
 import { sensorAxis, type SensorPose } from './sensorFrame'
 import type { Vec3 } from './worldSpec'
 
@@ -103,7 +103,7 @@ function background(): ColorReading {
 // 축 광선이 빗나간 값(인스펙터·방어 값이 같이 쓴다)
 export const COLOR_BACKGROUND_READING: Readonly<ColorReading> = Object.freeze(background())
 
-export function readColorSensor(caster: FieldRaycaster, pose: SensorPose): ColorReading {
+export function readColorSensor(caster: RayCaster, pose: SensorPose): ColorReading {
   const o = pose.origin
   const axisHit = caster.cast(o, sensorAxis(pose), MAX_RAY_RANGE)
   if (!axisHit) return background()

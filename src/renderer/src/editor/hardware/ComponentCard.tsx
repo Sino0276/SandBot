@@ -59,6 +59,7 @@ import { useProjectStore, type CadGeometryStatus } from '../../project/projectSt
 import { runningRobotId, usePlayStore } from '../../play/playStore'
 import { sensorExclusions } from '../../play/worldSensors'
 import { cameraExclusions, cameraMountInRobot } from '../../play/worldCameras'
+import { ballLayerFor } from '../../play/worldElements'
 import { objectLocalBounds } from '../../scene/localBounds'
 import { documentSeasonId, hiveTippedOf } from '../field/fieldDisplay'
 import { cameraReadingModel, cameraReadingText } from './cameraReading'
@@ -252,6 +253,8 @@ function housingLoading(
 
 // 거리·컬러 센서 카드의 "편집 자세 값" 줄과 경고 꼬리(4c, spec-4c §1.9, 계산은 sensorReading.ts). 문서·시즌·형상
 // revision마다 한 번 계산한다(61광선이라 핸들 드래그 중에도 한다). 자기 가림은 드래그가 끝날 때 한 번이다(sensorSelfHit.ts).
+// 6c: 센서가 속한 로봇(활성 로봇이 아니라)의 시작 배치·프리로드 공이 광선에 보인다. 개인 실행 설정 gameElements와 HIVE 시작
+// 상태(CELL NECTAR)를 원시 값으로 구독한다(ballLayerFor).
 function SensorReadingLines({
   objects,
   objectId,
@@ -267,6 +270,9 @@ function SensorReadingLines({
   const season = useSceneStore((state) => state.field.season)
   const revision = useSceneStore((state) => state.geometryRevision)
   const cadStatus = useProjectStore((state) => state.cadStatus)
+  const gameElements = usePlayStore((state) => state.settings.gameElements)
+  const redTipped = usePlayStore((state) => state.settings.hiveState.red === 'tipped')
+  const blueTipped = usePlayStore((state) => state.settings.hiveState.blue === 'tipped')
   const refresh = useSelfHitRefresh()
   const model = useMemo(() => {
     void refresh
@@ -279,6 +285,14 @@ function SensorReadingLines({
       component,
       // 문서 시즌(실행 잠금과 관계없이: 실행 중 값은 장치 탭)
       season: documentSeasonId({ season }),
+      // 센서의 로봇이 첫 틱에 가질 공(6c): 시작 배치와 프리로드(팀 Preload Slot, 없으면 자동)
+      balls: robotId
+        ? ballLayerFor(objects, robotId, {
+            season: documentSeasonId({ season }),
+            hiveTipped: [redTipped, blueTipped],
+            gameElements
+          })
+        : null,
       bounds: (id) => objectLocalBounds(objects, id),
       exclusion: robotId
         ? (sensorExclusions(objects, robotId).get(component.id) ?? null)
@@ -289,7 +303,18 @@ function SensorReadingLines({
             selfHitFor(component.id, objects, revision, robotId, objectId, mount, type, reach)
         : undefined
     })
-  }, [objects, objectId, component, season, revision, cadStatus, refresh])
+  }, [
+    objects,
+    objectId,
+    component,
+    season,
+    revision,
+    cadStatus,
+    gameElements,
+    redTipped,
+    blueTipped,
+    refresh
+  ])
   if (!model) return null
   const text = sensorReadingText(model, t, lengthUnit, objects)
   const hint = t('hardware.sensorReading.hint')
@@ -326,6 +351,7 @@ function CameraReadingLines({
   const season = useSceneStore((state) => state.field.season)
   const revision = useSceneStore((state) => state.geometryRevision)
   const hiveState = usePlayStore((state) => state.settings.hiveState)
+  const gameElements = usePlayStore((state) => state.settings.gameElements)
   const refresh = useSelfHitRefresh()
   const model = useMemo(() => {
     void refresh
@@ -338,6 +364,14 @@ function CameraReadingLines({
       // 문서 시즌(실행 잠금과 관계없이: 실행 중 값은 장치 탭)
       season: documentSeasonId({ season }),
       hiveTipped: hiveTippedOf(hiveState),
+      // 웹캠의 로봇이 첫 틱에 가질 공(6c): 태그를 가린다
+      balls: robotId
+        ? ballLayerFor(objects, robotId, {
+            season: documentSeasonId({ season }),
+            hiveTipped: hiveTippedOf(hiveState),
+            gameElements
+          })
+        : null,
       bounds: (id) => objectLocalBounds(objects, id),
       exclusion: robotId
         ? (cameraExclusions(objects, robotId).get(component.id) ?? null)
@@ -355,7 +389,7 @@ function CameraReadingLines({
             )
         : undefined
     })
-  }, [objects, objectId, component, season, hiveState, revision, refresh])
+  }, [objects, objectId, component, season, hiveState, gameElements, revision, refresh])
   if (!model) return null
   const text = cameraReadingText(model, t, lengthUnit, objects)
   const hint = t('hardware.cameraReading.hint')

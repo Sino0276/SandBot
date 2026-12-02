@@ -1,13 +1,15 @@
 import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { PhysicsWorld } from '../../../shared/sim/world'
-import { parseWorldSpec, type Vec3 as SimVec3 } from '../../../shared/sim/worldSpec'
+import { parseWorldSpec, type Vec3 as SimVec3, type WorldSpec } from '../../../shared/sim/worldSpec'
 import { sensorReadingModel, type SensorReadingModel } from '../editor/hardware/sensorReading'
 import type { ComponentType } from '../hardware/catalog'
 import { createComponent } from '../hardware/components'
 import type { LocalBoundsLookup } from '../hardware/mounting'
 import { defaultJoint } from '../scene/joint'
 import type { HardwareComponent, SceneObject, SceneObjects, Vec3 } from '../scene/model'
+import type { HiveState } from './playSettings'
+import { ballLayerFor, withElements } from './worldElements'
 import { buildWorldSpec, runFieldOf, withRunField } from './worldSpec'
 import { sensorExclusions, withSensorNoise } from './worldSensors'
 
@@ -106,25 +108,44 @@ function sensorScene(yaw: number): SceneObjects {
 
 type Inputs = Record<string, Record<string, unknown>>
 
-// INIT과 같은 조립(playActions.worldFor의 순서): 빌더 → 센서 잡음 끔 → 실행의 시즌. 메인처럼 JSON 왕복 뒤 parseWorldSpec
-function firstTick(objects: SceneObjects): { inputs: Inputs; bodies: Map<string, number> } {
-  const doc = { season: 'biobuzz' }
+type FirstTickOptions = {
+  season?: string
+  // undefined: 6c 전과 같은 조립(경기 요소를 넣지 않는다). true·false: 실행 설정 gameElements로 withElements까지(INIT과 같은 순서)
+  elements?: boolean
+  hive?: HiveState
+}
+
+// INIT과 같은 조립(playActions.worldFor의 순서): 빌더 → 센서 잡음 끔 → 실행의 시즌 → 경기 요소. 메인처럼 JSON 왕복 뒤 parseWorldSpec
+function firstTick(
+  objects: SceneObjects,
+  options: FirstTickOptions = {}
+): { inputs: Inputs; bodies: Map<string, number>; spec: WorldSpec; world: PhysicsWorld } {
+  const doc = { season: options.season ?? 'biobuzz' }
   const built = buildWorldSpec(objects, 'R', SETTINGS, null, lookup(objects))
-  const runField = runFieldOf(doc, { red: 'start', blue: 'start' })
-  const result = withSensorNoise(withRunField(built, doc, runField, keyT), {
+  const runField = runFieldOf(
+    doc,
+    options.hive ?? { red: 'start', blue: 'start' },
+    options.elements
+  )
+  let result = withSensorNoise(withRunField(built, doc, runField, keyT), {
     sensorNoise: false,
     seed: 0
   })
+  if (options.elements !== undefined) result = withElements(result, objects, 'R', runField, keyT)
   const parsed = parseWorldSpec(JSON.parse(JSON.stringify(result.spec)))
   if (typeof parsed === 'string') throw new Error(parsed)
-  expect(parsed.field.season).toBe('biobuzz')
+  expect(parsed.field.season).toBe(doc.season === 'biobuzz' ? 'biobuzz' : 'none')
   const world = new PhysicsWorld(parsed)
   const inputs = world.step(0, {}) as Inputs
   const bodies = new Map(result.sensors.map((s) => [s.name, s.body]))
-  return { inputs, bodies }
+  return { inputs, bodies, spec: parsed, world }
 }
 
-function inspector(objects: SceneObjects, objectId: string): SensorReadingModel {
+function inspector(
+  objects: SceneObjects,
+  objectId: string,
+  extra: Partial<Parameters<typeof sensorReadingModel>[0]> = {}
+): SensorReadingModel {
   const component = objects[objectId].components![0]
   return sensorReadingModel({
     objects,
@@ -133,7 +154,8 @@ function inspector(objects: SceneObjects, objectId: string): SensorReadingModel 
     season: 'biobuzz',
     bounds: lookup(objects),
     exclusion: sensorExclusions(objects, 'R').get(component.id) ?? null,
-    loading: false
+    loading: false,
+    ...extra
   })!
 }
 
@@ -182,4 +204,102 @@ describe('4c 통합 I3·C9: 인스펙터 편집 자세 값 = 렌더러 → 메�
       expect(inspector(objects, 'dup')).toMatchObject({ kind: 'excluded', reason: 'duplicateName' })
     })
   }
+})
+
+// 6c: 센서·웹캠이 보는 공 층. 광선의 공 기하는 shared 쪽 시험이 맡고, 여기서는 렌더러 층 = 시뮬레이터 첫 틱의 공이고(그래서 같은 입력의
+// 인스펙터 값이 첫 틱 입력과 같다) 끄거나 시즌에 공이 없으면 6c 전과 같다는 것을 본다. 공이 실제로 값에 보이는 경우(Preload Slot 공이
+// 앞 거리 센서 앞에, 프리로드 호퍼 안 컬러 센서)는 진짜 광선으로 worldBallsFirstTick.test.ts가 맡는다.
+describe('6c 통합: 공 층과 첫 틱 입력', () => {
+  const doc = { season: 'biobuzz' }
+  const layerOf = (objects: SceneObjects, hive: HiveState): ReturnType<typeof ballLayerFor> =>
+    ballLayerFor(objects, 'R', {
+      season: doc.season,
+      hiveTipped: [hive.red === 'tipped', hive.blue === 'tipped'],
+      gameElements: true
+    })
+
+  it('인스펙터 값(공 층 포함) = 첫 틱 입력(섀시 센서는 정확히, 리프트 하위는 1 mm·1 count)', () => {
+    const objects = sensorScene(17 * DEG)
+    const hive: HiveState = { red: 'start', blue: 'start' }
+    const { inputs, bodies, spec } = firstTick(objects, { elements: true, hive })
+    // 공이 세계에 있다(시작 배치 + 자동 프리로드)
+    expect(spec.elements).toBeDefined()
+    const layer = layerOf(objects, hive)!
+    expect(layer.count).toBeGreaterThan(0)
+    for (const id of ['floor', 'wall', 'front', 'skew', 'liftDown', 'liftColor']) {
+      const model = inspector(objects, id, { balls: layer })
+      const device = objects[id].components![0].name
+      const input = inputs[device]
+      const exact = bodies.get(device) === -1
+      if (model.kind === 'distance') {
+        const sent = input.distance as number | null
+        expect(sent === null, device).toBe(model.reading.distance === null)
+        if (sent !== null && model.reading.distance !== null) {
+          if (exact) expect(sent, device).toBe(model.reading.distance)
+          else expect(Math.abs(sent - model.reading.distance), device).toBeLessThanOrEqual(0.001)
+        }
+      } else if (model.kind === 'color') {
+        for (const key of ['red', 'green', 'blue', 'proximity'] as const) {
+          if (exact) expect(input[key], `${device}.${key}`).toBe(model.reading[key])
+          else
+            expect(
+              Math.abs((input[key] as number) - model.reading[key]),
+              `${device}.${key}`
+            ).toBeLessThanOrEqual(1)
+        }
+      } else throw new Error(`${device}가 빠졌다`)
+    }
+  })
+
+  it('층의 공 = 시뮬레이터 첫 틱의 공(HIVE 시작 상태 넷 모두, 센서가 있는 세계에서도)', () => {
+    const objects = sensorScene(0)
+    for (const hive of [
+      { red: 'start', blue: 'start' },
+      { red: 'tipped', blue: 'start' },
+      { red: 'start', blue: 'tipped' },
+      { red: 'tipped', blue: 'tipped' }
+    ] as const) {
+      const { world } = firstTick(objects, { elements: true, hive })
+      const sim = world.elementSnapshot()!
+      const layer = layerOf(objects, hive)!
+      expect(layer.count).toBe(sim.length)
+      sim.forEach((ball, i) => {
+        expect(layer.kinds[i]).toBe(ball.kind)
+        expect(layer.centers[3 * i]).toBe(ball.position.x)
+        expect(layer.centers[3 * i + 1]).toBe(ball.position.y)
+        expect(layer.centers[3 * i + 2]).toBe(ball.position.z)
+      })
+    }
+  })
+
+  it("경기 요소를 끄거나 'none' 시즌이면 세계 설명에 공이 없고 층이 없으며 인스펙터 값은 6c 전과 같다", () => {
+    const objects = sensorScene(17 * DEG)
+    const before = firstTick(objects)
+    expect(before.spec.elements).toBeUndefined()
+    for (const options of [
+      { season: 'biobuzz', elements: false },
+      { season: 'none', elements: true }
+    ]) {
+      const { inputs, bodies, spec } = firstTick(objects, options)
+      expect(spec.elements, JSON.stringify(options)).toBeUndefined()
+      expect(
+        ballLayerFor(objects, 'R', {
+          season: options.season,
+          hiveTipped: [false, false],
+          gameElements: options.elements
+        })
+      ).toBeNull()
+      // 공을 넣지 않은 조립(6c 전)과 입력이 바이트 단위로 같다(같은 시즌이면)
+      if (options.season === 'biobuzz') expect(inputs).toEqual(before.inputs)
+      // 층 없이 읽은 인스펙터 값 = 첫 틱 입력
+      for (const id of ['wall', 'front']) {
+        const model = inspector(objects, id, { season: options.season as 'biobuzz' | 'none' })
+        const device = objects[id].components![0].name
+        if (model.kind === 'distance' && bodies.get(device) === -1)
+          expect(inputs[device].distance, `${options.season} ${device}`).toBe(
+            model.reading.distance
+          )
+      }
+    }
+  })
 })

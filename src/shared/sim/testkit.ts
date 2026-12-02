@@ -1,9 +1,18 @@
 import { resolveMotorParams } from './actuatorData'
+import type { BallRays } from './ballRays'
 import type { FieldMaterial, FieldSpec, FieldStructure } from './seasons/fieldSpec'
 import { resolveSeason } from './seasons/seasons'
 import { planarFrame, sensorPose, type SensorPose } from './sensorFrame'
 import { DEFAULT_WHEEL_FRICTION, wheelSpinInertia } from './wheelData'
-import type { SimBody, SimMotorParams, Vec3, WheelKind, WorldSpec } from './worldSpec'
+import type {
+  SimBody,
+  SimElementKind,
+  SimElementState,
+  SimMotorParams,
+  Vec3,
+  WheelKind,
+  WorldSpec
+} from './worldSpec'
 
 // 시험용 세계 설명 조각(3c 세계 설명 v3의 필드와 v4 기본 칸). 시뮬레이터·메인·사이드카 통합 시험이 같이 쓴다(제품 코드는 쓰지 않는다).
 
@@ -109,4 +118,55 @@ export function aimedPose(origin: Vec3, yaw = 0, pitch = 0): SensorPose {
     position: origin,
     rotation: { x: 0, y: -pitch, z: yaw }
   })
+}
+
+// ---- 공 층(6c) 시험 도구 ----
+
+// 시즌 'none'의 얕은 복사에 BIOBUZZ의 공 종류 표를 얹은 시험 필드(반폭을 넓히면 빈 필드). 'none'에는 공 표가 없어 withBalls가
+// 재질을 찾지 못하므로 공 시험은 이것을 쓴다
+export function ballField(change: Partial<FieldSpec> = {}, innerHalf?: number): FieldSpec {
+  return testField({ elements: resolveSeason('biobuzz').elements, ...change }, innerHalf)
+}
+
+export const emptyBallField = (change: Partial<FieldSpec> = {}): FieldSpec => ballField(change, 10)
+
+export type TestBall = {
+  x: number
+  y: number
+  z: number
+  kind?: SimElementKind
+  // BallRays.flags(비트 1 잠듦, 2 필드 밖). 기본 0
+  flags?: number
+  // 반지름 덮어쓰기(기본은 BIOBUZZ 종류의 반지름)
+  r?: number
+}
+
+// 공 목록 → BallRays(필드 좌표). 반지름·종류는 BIOBUZZ 값
+export function ballLayer(list: readonly TestBall[]): BallRays {
+  const types = resolveSeason('biobuzz').elements?.types ?? []
+  const centers = new Float64Array(3 * list.length)
+  const radii = new Float64Array(list.length)
+  const flags = new Uint8Array(list.length)
+  const kinds: SimElementKind[] = []
+  list.forEach((b, i) => {
+    const kind = b.kind ?? 'pollen'
+    centers.set([b.x, b.y, b.z], 3 * i)
+    radii[i] = b.r ?? types.find((t) => t.kind === kind)?.radius ?? 0.03555
+    flags[i] = b.flags ?? 0
+    kinds.push(kind)
+  })
+  return { count: list.length, centers, radii, kinds, flags }
+}
+
+// 공 상태 목록(시뮬레이터 elementSnapshot·elementSpawns) → BallRays(필드 좌표, 비트 1 잠듦·2 필드 밖). 반지름은 BIOBUZZ 종류 값
+export function ballLayerOfStates(states: readonly SimElementState[]): BallRays {
+  return ballLayer(
+    states.map((s) => ({
+      x: s.position.x,
+      y: s.position.y,
+      z: s.position.z,
+      kind: s.kind,
+      flags: (s.asleep ? 1 : 0) | (s.out ? 2 : 0)
+    }))
+  )
 }

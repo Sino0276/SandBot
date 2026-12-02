@@ -1,3 +1,4 @@
+import { withBalls, type BallRays } from './ballRays'
 import { COLOR_BACKGROUND_READING, readColorSensor } from './colorSensor'
 import { raycasterFor, type FieldRaycaster } from './fieldRaycast'
 import { readRangeSensor } from './rangeSensor'
@@ -31,6 +32,7 @@ const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
 export class FieldSensors {
+  private readonly field: FieldSpec
   private readonly caster: FieldRaycaster
   private readonly distance: readonly SimDistanceSensorSpec[]
   private readonly color: readonly SimColorSensorSpec[]
@@ -44,6 +46,7 @@ export class FieldSensors {
     noise: WorldSpec['noise'],
     models: SensorModels = DEFAULT_MODELS
   ) {
+    this.field = field
     this.caster = raycasterFor(field)
     this.distance = distanceSensors
     this.color = colorSensors
@@ -52,18 +55,21 @@ export class FieldSensors {
   }
 
   // frames(body): 그 몸체의 필드 틀(−1 섀시, ≥ 0 관절 몸체). tNanos: 이 틱 경계 시각(잡음의 측정 번호).
-  // notify(detail): 비유한 값을 막았을 때
+  // notify(detail): 비유한 값을 막았을 때. balls(6c, spec-6c §2): 광선이 볼 경기 요소 공 층(한 번만 부르고 센서마다 같은 층을
+  // 쓴다). 없거나 null이면 공이 없는 세계와 같은 계산이다(withBalls가 같은 캐스터를 돌려준다)
   read(
     frames: (body: number) => Frame3,
     tNanos: number,
     put: SensorPut,
-    notify: (detail: string) => void = () => {}
+    notify: (detail: string) => void = () => {},
+    balls?: () => BallRays | null
   ): void {
+    const caster = withBalls(this.caster, this.field, balls?.() ?? null)
     for (const sensor of this.distance) {
       const pose = sensorPose(frames(sensor.mount.body), sensor.mount)
       // 잡음은 켰을 때만 계산한다(꺼져 있으면 잡음 경로를 부르지 않아 값이 바이트 그대로다)
       const reading = this.models.range(
-        this.caster,
+        caster,
         pose,
         this.noise.enabled ? { seed: this.noise.seed, device: sensor.device, tNanos } : undefined
       )
@@ -76,7 +82,7 @@ export class FieldSensors {
     }
     for (const sensor of this.color) {
       const pose = sensorPose(frames(sensor.mount.body), sensor.mount)
-      let reading = this.models.color(this.caster, pose)
+      let reading = this.models.color(caster, pose)
       if (
         !isFiniteNumber(reading.red) ||
         !isFiniteNumber(reading.green) ||

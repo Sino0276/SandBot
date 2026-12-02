@@ -1,5 +1,6 @@
 import i18next, { type TFunction } from 'i18next'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { BallRays } from '../../../../shared/sim/ballRays'
 import { trueIntrinsics, type TrueIntrinsics } from '../../../../shared/sim/cameraData'
 import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
 import { FieldVision, type TagObservation } from '../../../../shared/sim/vision'
@@ -14,6 +15,7 @@ import {
   cameraReadingModel,
   cameraReadingText,
   fieldVisionFor,
+  tagsHiddenByBalls,
   visibleTagGroups,
   type CameraReadingInput,
   type CameraReadingModel
@@ -314,5 +316,82 @@ describe('C4: 편집 자세 값(빨강 관중석 벽 프리셋, 위 30°)', () =
     expect(none.kind === 'camera' && none.visible).toEqual([])
     const tipped = cameraReadingModel(inputFor(objects, { hiveTipped: [true, false] }))!
     expect(tipped.kind === 'camera' && tipped.visible).not.toEqual(model.visible)
+  })
+})
+
+// ---- 공 층(6c) ----
+// 공의 기하(구 가림)는 shared 쪽 시험이 맡는다. 여기서는 층이 observe까지 배선되는지(인수 모양)와 태그 가림 집합만 본다.
+
+const LAYER: BallRays = {
+  count: 1,
+  centers: new Float64Array([0.5, 0, 0.1]),
+  radii: new Float64Array([0.03555]),
+  kinds: ['pollen'],
+  flags: new Uint8Array(1)
+}
+
+describe('cameraReadingModel 공 층(6c)', () => {
+  it('층을 넘기면 observe의 일곱째 인수로 그대로 넘기고, 넘기지 않으면 6c 전과 같은 다섯 인수 호출이다', () => {
+    const observe = vi
+      .spyOn(FieldVision.prototype, 'observe')
+      .mockReturnValue([observation(30, true), observation(31, false, 'occluded')])
+    const objects = placeholderWithWebcam()
+    const withBalls = cameraReadingModel(inputFor(objects, { balls: LAYER }))!
+    expect(observe.mock.calls[0].slice(1, 5)).toEqual(['logitechC920', 640, 480, 3])
+    expect(observe.mock.calls[0]).toHaveLength(7)
+    expect(observe.mock.calls[0][5]).toBeNull()
+    expect(observe.mock.calls[0][6]).toBe(LAYER)
+    // 가림으로 놓친 태그는 그대로 센다(공이 가려도 같은 rejection)
+    expect(withBalls.kind === 'camera' && withBalls.rejected.occluded).toBe(1)
+    observe.mockClear()
+    for (const balls of [undefined, null]) {
+      cameraReadingModel(inputFor(objects, { balls }))
+      expect(observe.mock.calls.at(-1)).toHaveLength(5)
+    }
+    observe.mockClear()
+    cameraReadingModel(inputFor(objects))
+    expect(observe.mock.calls[0].slice(1)).toEqual(['logitechC920', 640, 480, 3])
+  })
+})
+
+describe('tagsHiddenByBalls: 공이 가리는 태그(INIT 안내)', () => {
+  const spec = resolveSeason('biobuzz')
+  const pose = { origin: { x: 0, y: 0, z: 0.2 }, rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+
+  it('공 층 없이는 보이고 공 층에서는 가림으로 놓치는 태그만 id 순으로 낸다', () => {
+    const observe = vi
+      .spyOn(FieldVision.prototype, 'observe')
+      .mockImplementation((_pose, _model, _w, _h, _d, _hive, balls) =>
+        balls
+          ? [
+              observation(30, true),
+              observation(31, false, 'occluded'),
+              observation(32, false, 'occluded'),
+              observation(33, false, 'tooSmall'),
+              observation(34, false, 'occluded')
+            ]
+          : [
+              observation(30, true),
+              observation(31, true),
+              observation(32, false, 'occluded'),
+              observation(33, true),
+              observation(34, true)
+            ]
+      )
+    // 31·34: 공 때문에 가려짐, 32: 공 없이도 가려짐, 33: 작음(공과 무관)
+    expect(tagsHiddenByBalls(spec, [false, false], pose, 'logitechC920', LAYER)).toEqual([31, 34])
+    expect(observe).toHaveBeenCalledTimes(2)
+    expect(observe.mock.calls[0][6]).toBeUndefined()
+    expect(observe.mock.calls[1][6]).toBe(LAYER)
+  })
+
+  it('층이 없거나 비면 []이고 판정하지 않는다', () => {
+    const observe = vi.spyOn(FieldVision.prototype, 'observe')
+    expect(tagsHiddenByBalls(spec, [false, false], pose, 'logitechC920', null)).toEqual([])
+    expect(tagsHiddenByBalls(spec, [false, false], pose, 'logitechC920', undefined)).toEqual([])
+    expect(
+      tagsHiddenByBalls(spec, [false, false], pose, 'logitechC920', { ...LAYER, count: 0 })
+    ).toEqual([])
+    expect(observe).not.toHaveBeenCalled()
   })
 })

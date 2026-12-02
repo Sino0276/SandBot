@@ -20,7 +20,11 @@ import { WALL_INNER_HALF } from './field'
 import type { SeasonId } from './seasons/fieldSpec'
 import { resolveSeason } from './seasons/seasons'
 import { snapRobotToStart } from './seasons/startPose'
+import { raycasterFor } from './fieldRaycast'
+import { readRangeSensor } from './rangeSensor'
+import { planarFrame, sensorPose } from './sensorFrame'
 import { testMotorParams } from './testkit'
+import { FieldVision } from './vision'
 import { elementSpawns, restBodyFrames } from './elements/spawn'
 import { loadStates } from './elements/hiveTestkit'
 import { PhysicsWorld, type PhysicsWorldOptions } from './world'
@@ -35,7 +39,8 @@ import type {
 } from './worldSpec'
 
 // 시뮬레이터 출력 기준 해시. 대표 시나리오 열(넷은 4단계 전 v3 기준, 다섯째는 4ab BIOBUZZ 기준, 여섯째는 4c 센서 기준, 일곱째는
-// 4d 웹캠 기준, 여덟째는 5 메커니즘 충돌 기준, 아홉째는 6a 경기 요소 기준, 열째는 6b HIVE 넘어감 기준)을 고정한 출력열로
+// 4d 웹캠 기준, 여덟째는 5 메커니즘 충돌 기준, 아홉째는 6a 경기 요소 기준, 열째는 6b HIVE 넘어감 기준, 열한째는 6c 센서가 보는
+// 공 기준)을 고정한 출력열로
 // 돌려, 틱마다 step()이 돌려준 입력, pose()(기저 basePose()의 x·y·yaw, 관절 q(), blocked), supportLoads(),
 // drainNotices()를 JSON으로 이어 sha256을 잰다.
 //
@@ -68,6 +73,13 @@ import type {
 // 틱마다 hiveSnapshot()(HIVE 각·각속도·잠듦·넘어간 횟수)을 더한다. 경기 요소 없는 세계와 건드리지 않은 HIVE는 바이트 그대로라 앞의
 // 일곱 해시와 아홉째는 6b가 바꾸지 않는다(여덟째는 FLOWER 케이지로 6b A1이 다시 쟀다). 열째는 HIVE 중력 토크의 Math.sin과
 // 공–트레이 접촉에 기대므로 Node·Electron을 올릴 때 다시 볼 해시가 하나 는다. 6b A2가 잰 값이다.
+//
+// 열한째는 6c의 센서·웹캠이 보는 공 기준이다(열째와 같은 BIOBUZZ, 아홉째의 GARDEN 인테이크 장면에 앞 거리 센서·인테이크 컬러 센서·
+// 뒤 웹캠을 더한다. 웹캠 시선 위에 바구니 프리로드 공이 놓여 태그를 가렸다 풀었다 한다). 입력은 아홉째와 같은 꼴(입력, 자세, 하중,
+// 알림, 틱마다 elementSnapshot())이고 거리 센서의 범위 밖 distance: null만 허용한다. 센서·웹캠은 읽기만 하므로 로봇·공의 궤적은
+// 아홉째와 같고(시험이 대조한다) 아홉째·열째와 앞의 여덟 해시는 6c가 바꾸지 않는다. 구 교차식 자체는 사칙연산과 sqrt만 쓰지만
+// 열한째의 입력은 여섯째·일곱째와 같은 센서·웹캠 모델의 cos·sin·acos·atan·pow·log에 기대므로 Node·Electron을 올릴 때 다시 볼 해시가
+// 하나 늘었다(그 함수 값이 바뀌지 않으면 셋 다 그대로다). 6c A가 잰 값이다.
 //
 // 해시는 물리 계산이 쓰는 Math.sin·exp 등의 결과에 기대고, V8은 이것을 fdlibm 이식으로 플랫폼과 관계없이 같게 낸다. Node를
 // 올려 이 시험만 깨지면, 4단계 전 커밋의 코드로 같은 Node에서 다시 재어 확인한 뒤에만 값을 바꾼다. 출력열 자체는 초월 함수를
@@ -126,8 +138,12 @@ function traceWith(
   return { ticks, hash: createHash('sha256').update(text).digest('hex') }
 }
 
-// 경기 요소 기준(아홉째): 틱마다 [k, 입력, 자세, 하중, 알림, 공 상태]
-function traceElements(s: Scenario): {
+// 경기 요소 기준(아홉째): 틱마다 [k, 입력, 자세, 하중, 알림, 공 상태]. nullable: JSON에서 허용한 null을 지운 글자(열한째의
+// 거리 센서 범위 밖 distance: null만 허용한다)
+function traceElements(
+  s: Scenario,
+  nullable: (text: string) => string = (text) => text
+): {
   ticks: Tick[]
   snapshots: SimElementState[][]
   hash: string
@@ -151,7 +167,7 @@ function traceElements(s: Scenario): {
     ticks.map((t, i) => [t.k, t.input, t.pose, t.loads, t.notices, snapshots[i]])
   )
   expect(ticks.some((t) => t.notices.some((n) => n.code === 'worldError'))).toBe(false)
-  expect(text).not.toContain('null')
+  expect(nullable(text)).not.toContain('null')
   return { ticks, snapshots, hash: createHash('sha256').update(text).digest('hex') }
 }
 
@@ -897,13 +913,52 @@ function hiveTip(): Scenario {
   return { spec, options: { elements: { initial } }, ticks: 1000, time: uneven, out }
 }
 
+// (11) 6c 센서·웹캠이 보는 공: (9)와 같은 로봇·장면·출력열에 앞 거리 센서(섀시 앞 가운데, 높이 = 공 반지름이라 GARDEN 줄을 겨눔), 인테이크
+// 롤러 아래의 컬러 센서(섀시 앞면, 옆 한 칸), 로봇 뒤 웹캠을 더한다. 웹캠은 섀시 안쪽 아래(바구니 프리로드 공 바로 뒤)에서 HIVE의
+// RED AUDIENCE 34–37을 겨눠, 바구니에 든 프리로드 공 하나가 시선 위에 놓인다(바구니에 든 공이 렌즈 앞을 가린다). 센서·웹캠은 읽기만 하므로
+// 로봇과 공의 궤적은 (9)와 같다. 입력은 (9)의 것에 센서·웹캠 입력이 더해진다
+const camOutOneD: DeviceValues = { ...camOut, decimation: 1 }
+function ballSensors(): Scenario {
+  const garden = gardenIntake()
+  const r = 0.03555
+  const spec: WorldSpec = {
+    ...garden.spec,
+    distanceSensors: [
+      { device: 'front', mount: { body: -1, position: { x: HALF, y: 0, z: r }, rotation: ZERO } }
+    ],
+    colorSensors: [
+      {
+        device: 'intakeColor',
+        mount: { body: -1, position: { x: HALF, y: -0.07, z: r }, rotation: ZERO }
+      }
+    ],
+    cameras: [
+      {
+        device: 'rearCam',
+        mount: {
+          body: -1,
+          position: { x: -0.048, y: -0.048, z: 0.18 },
+          rotation: { x: 0, y: (-36.7 * Math.PI) / 180, z: (124.2 * Math.PI) / 180 }
+        },
+        model: 'logitechC920'
+      }
+    ]
+  }
+  return {
+    spec,
+    ticks: garden.ticks,
+    time: garden.time,
+    out: (k) => ({ ...garden.out(k), rearCam: camOutOneD })
+  }
+}
+
 // 시나리오가 덮으려는 것을 실제로 지나가는지(해시만으로는 시나리오가 아무 일도 하지 않아도 통과한다)
 const seen = (ticks: Tick[], device: string, key: string, value: unknown): boolean =>
   ticks.some((t) => t.input[device]?.[key] === value)
 const notified = (ticks: Tick[], code: string): boolean =>
   ticks.some((t) => t.notices.some((n) => n.code === code))
 
-describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감)", () => {
+describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감, 열한째는 6c 센서가 보는 공)", () => {
   it('메카넘 + Pinpoint + 리프트', () => {
     const { ticks, hash } = trace(mecanumLift())
     const last = ticks[ticks.length - 1].pose
@@ -1148,6 +1203,62 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
       expect(last[k].asleep).toBe(true)
     expect(ticks.some((t) => t.notices.some((n) => n.code === 'elementOutOfField'))).toBe(false)
     expect(hash).toBe('1a9211d82eed878a9ca4935fdb1e06d7d0937da473bc5caf0a5398dda897286d')
+  }, 120_000)
+
+  it('6c 센서·웹캠이 보는 공(BIOBUZZ GARDEN + 인테이크 + 프리로드 + 거리·컬러 센서 + 웹캠, 같은 프로세스에서 두 번 바이트가 같다)', () => {
+    const nullable = (text: string): string => text.replaceAll('"distance":null', '')
+    const first = traceElements(ballSensors(), nullable)
+    const { ticks, snapshots, hash } = traceElements(ballSensors(), nullable)
+    expect(hash).toBe(first.hash)
+    const field = resolveSeason('biobuzz')
+    const spec = ballSensors().spec
+    // 센서·웹캠은 읽기만 한다: 로봇과 공의 궤적은 (9)와 같다
+    const base = traceElements(gardenIntake())
+    expect(ticks.map((t) => t.pose)).toEqual(base.ticks.map((t) => t.pose))
+    expect(snapshots).toEqual(base.snapshots)
+    // 거리 센서: 앞 가운데 센서가 GARDEN 공을 본다(같은 자세에서 공이 없을 때의 정적 값, 곧 벽 판보다 짧다)
+    const front = spec.distanceSensors[0]
+    const caster = raycasterFor(field)
+    let distance: number | null | undefined
+    let shorter = 0
+    ticks.forEach((t) => {
+      const sent = t.input.front?.distance
+      if (sent !== undefined) distance = sent as number | null
+      const pose = sensorPose(planarFrame(t.pose), front.mount)
+      const wall = readRangeSensor(caster, pose).distance
+      if (typeof distance === 'number' && (wall === null || distance < wall - 0.01)) shorter++
+    })
+    expect(shorter).toBeGreaterThan(50)
+    // 처음 값은 정적 벽(약 0.367 m)이 아니라 GARDEN 공까지(0.302 m)
+    expect(ticks[0].input.front?.distance).toBe(0.302)
+    // 컬러 센서: 인테이크 롤러 아래 공이 가까워지면 물체 없음(27)·배경(79, 85, 55)을 넘어 포화에 가까워진다
+    const color = ticks.flatMap((t) => (t.input.intakeColor ? [t.input.intakeColor] : []))
+    expect(Math.max(...color.map((c) => (c.proximity as number | undefined) ?? 0))).toBeGreaterThan(
+      1000
+    )
+    expect(color.some((c) => typeof c.proximity === 'number' && c.proximity > 27)).toBe(true)
+    // 웹캠: 바구니 프리로드 공이 렌즈 앞을 가려 정적으로 보이는 태그가 사라진다(공이 구르면 다시 보인다). 보이는 태그는 늘 정적으로
+    // 보이는 태그의 부분집합이다
+    const camera = spec.cameras[0]
+    const vision = new FieldVision(field, [false, false])
+    let last: number[] = []
+    let occludedFrames = 0
+    let visibleFrames = 0
+    ticks.forEach((t) => {
+      const tags = t.input.rearCam?.tags
+      if (tags !== undefined) last = (tags as number[]).filter((_, i) => i % 9 === 0)
+      if (t.input.rearCam?.frameNanos === undefined) return
+      const staticVisible = vision
+        .observe(sensorPose(planarFrame(t.pose), camera.mount), 'logitechC920', 640, 480, 1)
+        .filter((o) => o.visible)
+        .map((o) => o.id)
+      for (const id of last) expect(staticVisible).toContain(id)
+      if (staticVisible.some((id) => !last.includes(id))) occludedFrames++
+      if (last.length > 0) visibleFrames++
+    })
+    expect(occludedFrames).toBeGreaterThan(10)
+    expect(visibleFrames).toBeGreaterThan(5)
+    expect(hash).toBe('7e3ffa34921b3ebbe3b3cfb3fe961d6e27b4fd8bae9729951db4625f91fea660')
   }, 120_000)
 
   it('바퀴·관절 없음', () => {

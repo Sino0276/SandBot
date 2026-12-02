@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { FieldRaycaster, MIRROR_HALF_ANGLE } from './fieldRaycast'
+import { withBalls, type BallRays } from './ballRays'
+import { resolveElementType } from './elements/elementData'
+import { FieldRaycaster, MIRROR_HALF_ANGLE, type RayCaster } from './fieldRaycast'
 import {
   readRangeSensor,
   TOF_GREY_RANGE,
@@ -11,7 +13,17 @@ import {
 } from './rangeSensor'
 import { resolveSeason } from './seasons/seasons'
 import type { SensorPose } from './sensorFrame'
-import { aimedPose, DEG, emptyField, material, sensedBox, testField } from './testkit'
+import {
+  aimedPose,
+  ballField,
+  ballLayer,
+  DEG,
+  emptyBallField,
+  emptyField,
+  material,
+  sensedBox,
+  testField
+} from './testkit'
 
 // REV 2m 거리 센서 모델(4c, spec-4c §1.4 시험 A3–A10·A7). 기대 수치는 부록 A(s4c2/tables.py, Python)이고 V8과 ulp 단위로
 // 다를 수 있다. 시험 필드는 checkFieldSpec를 거치지 않는 얕은 복사다.
@@ -209,5 +221,123 @@ describe('거리 센서 모델', () => {
     expect(tofNoiseSigma(1.2, 0.88) * Math.SQRT2).toBeCloseTo(0.0479, 4)
     expect(tofNoiseSigma(0.7, 0.17) * Math.SQRT2).toBeCloseTo(0.0492, 4)
     expect(tofNoiseSigma(0.05, 0.5) * Math.SQRT2).toBe(0.002)
+  })
+})
+
+// 6c: 공 층(ballRays.ts)을 얹은 거리 센서 값. 기대 수치는 조사(map6c-out/map_rays.json 사실 4·6)와 같다.
+describe('거리 센서가 보는 공(6c)', () => {
+  const BIOBUZZ = resolveSeason('biobuzz')
+  const POLLEN = resolveElementType(BIOBUZZ, 'pollen') as NonNullable<
+    ReturnType<typeof resolveElementType>
+  >
+  const R = POLLEN.radius
+  const F = emptyBallField()
+  const O = { x: 0, y: 0, z: 0.6 }
+  const caster = (field = F): FieldRaycaster => new FieldRaycaster(field)
+  const one = (cx: number, cy = 0, cz = O.z): BallRays => ballLayer([{ x: cx, y: cy, z: cz }])
+
+  it('거리 센서: 공 하나를 정면으로 5/10/20 cm → 51/102/206 mm(조사 표), 최대 약 0.5 m', () => {
+    const pose = aimedPose(O)
+    const read = (D: number): ReturnType<typeof readRangeSensor> =>
+      readRangeSensor(withBalls(caster(), F, one(D + R)), pose)
+    expect(read(0.05).distance).toBe(0.051)
+    expect(read(0.1).distance).toBe(0.102)
+    expect(read(0.2).distance).toBe(0.206)
+    // 정면 평면이면 D 그대로인데 곡률로 늘 조금 길다(+0.6/+2.3/+5.6 mm)
+    expect(read(0.05).raw as number).toBeGreaterThan(0.05)
+    expect(read(0.2).raw as number).toBeLessThan(0.2 + 0.0075)
+    expect(read(0.1).surface).toEqual({ kind: 'ball', index: 0, element: 'pollen' })
+    // 광선 수: 10 cm까지 61/61, 20 cm에서 37
+    expect(read(0.1).rays.filter((t) => t !== null)).toHaveLength(61)
+    expect(read(0.2).rays.filter((t) => t !== null)).toHaveLength(37)
+    // 읽을 수 있는 가장 먼 거리(고립된 POLLEN): 0.5 m 근처에서 문턱을 넘어 범위 밖(null)
+    expect(read(0.5).distance).not.toBeNull()
+    let max = 0
+    for (let D = 0.3; D <= 1; D += 0.01) if (read(D).distance !== null) max = D
+    expect(max).toBeGreaterThan(0.5)
+    expect(max).toBeLessThan(0.6)
+    expect(read(0.8).distance).toBeNull()
+  })
+
+  it('벽을 보는 낮은 센서 앞의 공: 공 거리를 읽고 거울(+수십 mm)이 섞이지 않는다', () => {
+    // 센서 높이 = 공 반지름, 바닥에 놓인 공. 거울 후보가 가려지지 않으면 판 거울 반환이 신호에 섞여 값이 밀린다
+    const field = ballField()
+    const sensorX = 0.5
+    const pose = aimedPose({ x: sensorX, y: 0, z: R })
+    const gap = [0.05, 0.1, 0.2, 0.4]
+    const reads = gap.map((D) => {
+      const balls = ballLayer([{ x: sensorX + D + R, y: 0, z: R }])
+      return readRangeSensor(withBalls(new FieldRaycaster(field), field, balls), pose)
+    })
+    // 거울을 가리지 않는 캐스터(공 cast만): 같은 장면의 값이 크게 밀린다
+    const blind = gap.map((D) => {
+      const balls = ballLayer([{ x: sensorX + D + R, y: 0, z: R }])
+      const full = withBalls(new FieldRaycaster(field), field, balls)
+      const noMirror: RayCaster = {
+        cast: (o, d, m) => full.cast(o, d, m),
+        blocked: (o, d, m, f) => full.blocked(o, d, m, f),
+        panelMirrors: (o, a) => new FieldRaycaster(field).panelMirrors(o, a)
+      }
+      return readRangeSensor(noMirror, pose)
+    })
+    // 조사 표(5/10/20/40 cm → 51/102/206/396 mm): 곡률로 5–20 cm는 조금 길고, 40 cm는 낮은 센서의 바닥 광선이 4 mm 당긴다
+    expect(reads.map((r) => r.distance)).toEqual([0.051, 0.102, 0.206, 0.396])
+    expect(reads.map((r) => r.surface)).toEqual(
+      gap.map(() => ({ kind: 'ball', index: 0, element: 'pollen' }))
+    )
+    // 거울을 가리지 않으면 같은 장면이 53/114/279/784 mm로 밀린다
+    expect(blind.map((r) => r.distance)).toEqual([0.053, 0.114, 0.279, 0.784])
+    // 20 cm에서 거울을 못 가리면 +73 mm 밀린다(조사 +80 mm)
+    expect((blind[2].distance as number) - (reads[2].distance as number)).toBeGreaterThan(0.06)
+  })
+
+  it('NECTAR 빨강·파랑도 같은 기하: 5/10/20 cm → 50/102/205 mm', () => {
+    const red = resolveElementType(BIOBUZZ, 'nectarRed') as typeof POLLEN
+    const pose = aimedPose(O)
+    const read = (kind: 'nectarRed' | 'nectarBlue', D: number): number | null =>
+      readRangeSensor(
+        withBalls(caster(), F, ballLayer([{ x: D + red.radius, y: 0, z: O.z, kind }])),
+        pose
+      ).distance
+    expect([0.05, 0.1, 0.2].map((D) => read('nectarRed', D))).toEqual([0.05, 0.102, 0.205])
+    expect([0.05, 0.1, 0.2].map((D) => read('nectarBlue', D))).toEqual([0.05, 0.102, 0.205])
+  })
+
+  it('벽 앞의 공이 보고되는 면이고, 공 둘이면 신호가 센(가까운) 공이다', () => {
+    const pose = aimedPose({ x: 0.5, y: 0, z: 0.14 })
+    const field = ballField()
+    const wall = field.perimeter.innerHalf + field.perimeter.panelInset
+    const wallOnly = readRangeSensor(new FieldRaycaster(field), pose)
+    expect(wallOnly.surface).toEqual({ kind: 'panel', wall: 'plusX' })
+    // 벽(약 1.3 m)보다 훨씬 앞의 공: 공이 보고되는 면이고 값은 공까지(곡률 +수 mm)
+    expect(wall - 0.5).toBeGreaterThan(1.2)
+    const withBall = readRangeSensor(
+      withBalls(new FieldRaycaster(field), field, ballLayer([{ x: 0.5 + 0.3 + R, y: 0, z: 0.14 }])),
+      pose
+    )
+    expect(withBall.surface).toEqual({ kind: 'ball', index: 0, element: 'pollen' })
+    expect(withBall.distance as number).toBeGreaterThanOrEqual(0.3)
+    expect(withBall.distance as number).toBeLessThan(0.32)
+    const two = readRangeSensor(
+      withBalls(
+        new FieldRaycaster(field),
+        field,
+        ballLayer([
+          { x: 0.5 + 0.9, y: 0, z: 0.14 },
+          { x: 0.5 + 0.3, y: 0, z: 0.14 }
+        ])
+      ),
+      pose
+    )
+    expect(two.surface).toMatchObject({ kind: 'ball', index: 1 })
+  })
+
+  it('공 층이 없거나 비어 있으면 읽기가 공 없는 값과 같다(같은 캐스터 객체)', () => {
+    const pose = aimedPose(O)
+    const base = caster()
+    const plain = readRangeSensor(base, pose)
+    expect(readRangeSensor(withBalls(base, F, null), pose)).toStrictEqual(plain)
+    expect(readRangeSensor(withBalls(base, F, ballLayer([])), pose)).toStrictEqual(plain)
+    expect(withBalls(base, F, undefined)).toBe(base)
   })
 })

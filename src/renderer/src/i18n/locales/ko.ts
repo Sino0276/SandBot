@@ -963,6 +963,9 @@ const ko = {
         '센서 {{name}}의 앞면이 바닥 아래에 있어 바닥을 보지 못할 수 있습니다.',
       worldSensorSelfHit:
         '센서 {{name}}의 광선을 자기 로봇의 {{part}}이(가) 가립니다. 시뮬레이터는 자기 로봇을 보지 않으므로 값이 실제 로봇과 다릅니다.',
+      // 6c: 실행 시작(t = 0)에 센서가 맞는 면이 경기 요소 공이다(안내)
+      worldSensorSeesBall:
+        '센서 {{name}}이(가) 실행 시작(t = 0)에 {{ball}} 공을 봅니다. 시작 배치와 프리로드(팀이 Preload Slot을 두지 않으면 로봇 앞에 자동 배치) 공은 센서에 보여, 첫 값이 벽·구조물이 아니라 그 공의 거리·색입니다. 보이지 않게 하려면 경기 요소를 끄거나 Preload Slot의 자리를 옮기세요.',
       worldDuplicateSensor:
         '센서 장치 이름 {{name}}이(가) 다른 장치와 겹치거나 비어 있어 시뮬레이터가 그 센서를 쓰지 않습니다.',
       worldTooManyDistanceSensors:
@@ -983,6 +986,9 @@ const ko = {
         '웹캠 {{name}}의 렌즈(하우징 앞면)가 피벗에서 {{distance}} 떨어져 있습니다. 웹캠보다 큰 그룹에 붙였는지 확인하세요.',
       worldCameraSelfHit:
         '웹캠 {{name}}의 시야를 자기 로봇의 {{part}}이(가) 가립니다. 시뮬레이터는 자기 로봇을 보지 않으므로 보이는 태그가 실제 로봇과 다릅니다.',
+      // 6c: 실행 시작(t = 0)에 경기 요소 공이 태그를 가린다(안내)
+      worldCameraSeesBall:
+        '웹캠 {{name}}의 시야에서 경기 요소 공이 실행 시작(t = 0)에 태그 {{tags}}을(를) 가립니다. 시작 배치와 프리로드(팀이 Preload Slot을 두지 않으면 로봇 앞에 자동 배치) 공은 구조물처럼 태그를 가립니다. 경기 요소를 끄거나 Preload Slot의 자리를 옮기면 보입니다.',
       worldWheelOnJoint:
         '바퀴 {{name}}이(가) 관절 {{joint}} 위에 있지만 시뮬레이터는 로봇 몸체에 붙은 것으로(편집 자세에서) 계산합니다.',
       // 몸체 충돌(5, play/worldColliders.ts·playActions worldFor)
@@ -1093,7 +1099,7 @@ const ko = {
         rrTuningSaved: 'Road Runner 튜닝 결과를 저장했습니다: {{file}}',
         // 비전(4d, spec-4d §1.14)
         visionProcessorUnsupported:
-          '{{processor}} 처리기는 영상이 필요해 시뮬레이션하지 않습니다(프레임을 받지 않습니다). AprilTag 처리기만 동작합니다.',
+          '시뮬레이터에는 카메라 영상이 없어 {{processor}} 처리기는 시뮬레이션하지 않습니다(프레임을 받지 않습니다). 영상 없이 필드 기하로 계산하는 AprilTag 처리기만 동작합니다.',
         aprilTagNoFieldPose:
           'SDK의 BIOBUZZ 태그 라이브러리에는 필드 위치가 없어 {{cluster}}의 robotPose는 CELL 기준 값입니다(실제 로봇도 같습니다). 필드 자세가 필요하면 BIOBUZZ가 없는 라이브러리(getSampleTagLibrary 등)에 HIVE 상태에 맞춘 묶음을 직접 넣어야 합니다. 현재 게임 라이브러리에는 setAllowOverwrite로도 더할 수 없습니다. Field 인스펙터가 묶음 위치를 보여 줍니다.',
         // params.solver로 고른다(OPENCV_SQPNP → sqpnp, APRILTAG_BUILTIN → builtin)
@@ -1510,13 +1516,19 @@ const ko = {
         'red {{r}} · green {{g}} · blue {{b}} · 정규화(게인 {{gain}}) {{nr}}·{{ng}}·{{nb}} · alpha {{alpha}}',
       colorDistance: 'getDistance {{distance}} (실제 {{actual}}, {{surface}})',
       colorNothing: '물체 없음: 축이 닿는 면이 없어 배경 값이고 getDistance는 상한입니다.',
-      hint: "고른 시즌 필드에서 편집 자세(관절 0)로 시뮬레이터와 같은 계산을 한 값입니다. 잡음·칩 측정 주기는 넣지 않습니다. 실행 중 값은 장치 탭에 있습니다(칩 원래 값). 다른 로봇·게임 요소는 보지 않습니다. Field 요소를 숨겨도 센서는 구조물을 봅니다. 'none' 시즌의 벽은 레일과 투명판으로 계산합니다. getDistance는 표면 반사율에 따라 실제 거리와 다릅니다(REV 맞춤은 흰 카드).",
+      hint: "고른 시즌 필드에서 편집 자세(관절 0)로 시뮬레이터와 같은 계산을 한 값입니다. 잡음·칩 측정 주기는 넣지 않습니다. 실행 중 값은 장치 탭에 있습니다(칩 원래 값). 개인 설정의 경기 요소가 켜져 있고 시즌에 공이 있으면 시작 배치와 프리로드(Preload Slot, 없으면 자동 배치) 공이 보이고, 위로 향한 CELL의 NECTAR는 HIVE 시작 상태 설정을 따릅니다. FLOWER 안의 공은 FLOWER 상자에 가려 보이지 않습니다. 공의 반사율은 실측하지 않은 가정값입니다. 다른 로봇과 자기 로봇의 몸체는 보지 않습니다. Field 요소를 숨겨도 센서는 구조물과 공을 봅니다. 'none' 시즌의 벽은 레일과 투명판으로 계산합니다. getDistance는 표면 반사율에 따라 실제 거리와 다릅니다(REV 맞춤은 흰 카드).",
       // 광선이 맞은 면(field/fieldLabels.ts sensorSurfaceLabel)
       surfaces: {
         floor: '바닥 타일',
         tape: '{{alliance}} {{name}}',
         rail: '{{wall}} 레일',
         panel: '{{wall}} 투명판',
+        // 경기 요소 공(6c, ballRays.ts SurfaceRef 'ball')
+        balls: {
+          pollen: 'POLLEN',
+          nectarRed: '빨강 NECTAR',
+          nectarBlue: '파랑 NECTAR'
+        },
         alliances: {
           red: '빨강',
           blue: '파랑'
@@ -1564,7 +1576,7 @@ const ko = {
         tooSmall: '작음 {{count}}',
         grazing: '스침 {{count}}'
       },
-      hint: 'VisionPortal 기본(640×480, 데시메이션 3)으로 편집 자세에서 보이는 태그입니다. BIOBUZZ 태그는 바닥 위 0.9–1.3 m의 HIVE CELL 아래면에서 60° 아래를 봅니다.',
+      hint: 'VisionPortal 기본(640×480, 데시메이션 3)으로 편집 자세에서 보이는 태그입니다. BIOBUZZ 태그는 바닥 위 0.9–1.3 m의 HIVE CELL 아래면에서 60° 아래를 봅니다. 개인 설정의 경기 요소가 켜져 있고 시즌에 공이 있으면 시작 배치와 프리로드(Preload Slot, 없으면 자동 배치) 공이 태그를 가립니다(위로 향한 CELL의 NECTAR는 HIVE 시작 상태 설정을 따릅니다). FLOWER 안의 공은 가리지 않습니다. 다른 로봇과 자기 로봇의 몸체는 가리지 않습니다.',
       // 줄 끝의 경고(여럿이면 이 순서)
       tails: {
         onRobot: '로봇·CAD 루트에 붙어 있어 피벗을 렌즈로 씁니다. 웹캠 파트에 붙이세요.',

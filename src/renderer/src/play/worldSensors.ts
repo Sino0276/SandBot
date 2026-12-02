@@ -1,12 +1,18 @@
 import { Euler, Matrix4, Vector3 } from 'three'
-import { readColorSensor } from '../../../shared/sim/colorSensor'
+import { withBalls, type BallRays } from '../../../shared/sim/ballRays'
+import { readColorSensor, type ColorReading } from '../../../shared/sim/colorSensor'
 import { raycasterFor, SURFACE_TOLERANCE } from '../../../shared/sim/fieldRaycast'
-import { readRangeSensor, TOF_WHITE_RANGE } from '../../../shared/sim/rangeSensor'
+import {
+  readRangeSensor,
+  TOF_WHITE_RANGE,
+  type RangeReading
+} from '../../../shared/sim/rangeSensor'
 import type { SeasonId } from '../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../shared/sim/seasons/seasons'
 import { planarFrame, sensorPose } from '../../../shared/sim/sensorFrame'
 import {
   MAX_WORLD_SENSORS,
+  type SimElementKind,
   type SensorMount,
   type SimColorSensorSpec,
   type SimDistanceSensorSpec,
@@ -298,22 +304,36 @@ export function buildWorldSensors(input: WorldSensorsInput): WorldSensorsResult 
 
 // 자기 가림 검사의 reach(m, spec-4c §1.9): 편집 자세 값의 거리. 없으면 거리 센서는 TOF_WHITE_RANGE(1.2 m, 기본 프로필
 // 최대 거리), 컬러 센서는 6 in(REV getDistance 상한, RevColorSensorV3)이다. 편집 자세(관절 q = 0)는 로봇 좌표 장착을 시작
-// 자세에 둔 것이고 잡음은 끈다(인스펙터 값 줄과 같은 계산).
+// 자세에 둔 것이고 잡음은 끈다(인스펙터 값 줄과 같은 계산). 6c: balls는 인스펙터 줄·기즈모와 같은 공 층(play/worldElements.ts
+// ballLayerFor)이라 reach도 같은 값이다(공이 보이면 그 거리). 없으면 공 없는 필드다.
 // 6 in × 0.0254 m/in(RevColorSensorV3.getDistance가 돌려주는 최대값, spec-4c §1.9)
 export const COLOR_REACH = 6 * 0.0254
-export function sensorSelfHitReach(
+
+// 센서의 편집 자세 읽기(시뮬레이터와 같은 모델, 잡음 끔): 거리·컬러 센서의 reach와 6c 안내(worldSensorSeesBall)가 같이 쓴다
+function sensorEditReading(
   spec: Pick<WorldSpec, 'robot'>,
   season: SeasonId,
-  sensor: Pick<WorldSensorEntry, 'kind' | 'inRobot'>
-): number {
-  const caster = raycasterFor(resolveSeason(season))
+  sensor: Pick<WorldSensorEntry, 'kind' | 'inRobot'>,
+  balls: BallRays | null | undefined
+): RangeReading | ColorReading {
+  const field = resolveSeason(season)
+  const caster = withBalls(raycasterFor(field), field, balls)
   const pose = sensorPose(planarFrame(spec.robot.start), {
     body: -1,
     position: sensor.inRobot.position,
     rotation: sensor.inRobot.rotation
   })
-  if (sensor.kind === 'distance') return readRangeSensor(caster, pose).distance ?? TOF_WHITE_RANGE
-  return readColorSensor(caster, pose).distance ?? COLOR_REACH
+  return sensor.kind === 'distance' ? readRangeSensor(caster, pose) : readColorSensor(caster, pose)
+}
+
+export function sensorSelfHitReach(
+  spec: Pick<WorldSpec, 'robot'>,
+  season: SeasonId,
+  sensor: Pick<WorldSensorEntry, 'kind' | 'inRobot'>,
+  balls?: BallRays | null
+): number {
+  const reading = sensorEditReading(spec, season, sensor, balls)
+  return reading.distance ?? (sensor.kind === 'distance' ? TOF_WHITE_RANGE : COLOR_REACH)
 }
 
 // 자기 가림 판정(INIT은 editor/hardware/sensorSelfHit.ts를 넘기고 시험은 이중을 넘긴다). axis만 Console에 알린다(partial은
@@ -327,15 +347,22 @@ export type SensorSelfHitCheck = (sensor: WorldSensorEntry, reachM: number) => S
 // - worldSensorFarHousing { distance }: 하우징 앞면이 피벗에서 SENSOR_HOUSING_WARN보다 멂(distance는 표시 단위 글자)
 // - worldSensorBelowFloor: 원점(하우징 앞면, 로봇 좌표 z) < −SURFACE_TOLERANCE
 // - worldSensorSelfHit { part }: 자기 로봇 파트가 축 광선을 가림
+// - worldSensorSeesBall { name, ball }(6c, 공 층이 있을 때만, 안내): 편집 자세 값에서 센서가 맞는 면이 경기 요소 공(시작 배치·
+//   프리로드, 자동 프리로드 포함)이고 값이 있다(거리 센서가 범위 밖이면 아님) — t = 0의 첫 값이 벽 대신 공 거리라는 것을 미리
+//   알린다. ball은 ballName(공 종류 → 글자)이다
 // season은 자기 가림 reach를 잴 필드다. 빌더 결과의 시즌은 늘 'none'이고 실행의 시즌은 withRunField가 나중에 넣으므로,
 // INIT은 실행의 시즌을 넘긴다(인스펙터 값 줄과 같은 필드라야 Console과 값 줄의 판정이 같다). 생략하면 결과의 시즌이다.
 // spec이 없으면 그대로 둔다(시뮬레이터 없이 실행).
+// balls(6c): 인스펙터·기즈모와 같은 공 층(INIT worldFor가 실행 설정으로 만든다, 없으면 공 없는 필드). ballName: 공 종류의 표시
+// 글자(Console 안내, 생략하면 종류 id)
 export function withSensorWarnings(
   result: WorldSpecResult,
   objects: SceneObjects,
   formatDistance: (meters: number) => string,
   selfHit: SensorSelfHitCheck,
-  season?: SeasonId
+  season?: SeasonId,
+  balls?: BallRays | null,
+  ballName: (kind: SimElementKind) => string = (kind) => kind
 ): WorldSpecResult {
   if (!result.spec) return result
   const spec = result.spec
@@ -356,11 +383,25 @@ export function withSensorWarnings(
       })
     if (sensor.inRobot.position.z < -SURFACE_TOLERANCE)
       warnings.push({ key: 'worldSensorBelowFloor', params: { name } })
-    const hit = selfHit(sensor, sensorSelfHitReach(spec, reachSeason, sensor))
+    // 편집 자세 값은 한 번만 잰다(reach와 공 안내가 같이 쓴다)
+    const reading = sensorEditReading(spec, reachSeason, sensor, balls)
+    const reach = reading.distance ?? (sensor.kind === 'distance' ? TOF_WHITE_RANGE : COLOR_REACH)
+    const hit = selfHit(sensor, reach)
     if (hit?.kind === 'axis')
       warnings.push({
         key: 'worldSensorSelfHit',
         params: { name, part: objects[hit.partId]?.name ?? hit.partId }
+      })
+    // 거리 센서가 범위 밖(distance null)이면 맞은 면이 공이어도 첫 값은 공 거리가 아니라 범위 밖이다(인스펙터 줄은 '신호 약함')
+    // [결정: 6c 리뷰 — 안내 문구는 "첫 값이 그 공의 거리"라고 말하므로 값이 있을 때만 낸다. 컬러 센서는 값이 늘 있다]
+    if (
+      balls &&
+      reading.surface?.kind === 'ball' &&
+      (sensor.kind !== 'distance' || reading.distance !== null)
+    )
+      warnings.push({
+        key: 'worldSensorSeesBall',
+        params: { name, ball: ballName(reading.surface.element) }
       })
   }
   return { ...result, warnings }

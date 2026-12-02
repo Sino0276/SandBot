@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isTagsInput, type DeviceValues } from '../sidecarProtocol'
 import { Articulation } from './articulation'
+import type { BallRays } from './ballRays'
 import { HALF, HUB_SIGN, mecanum, outputs, robotSpec, TAG, TICK, ZERO } from './driveTestkit'
 import { FieldCameras, type CameraPut } from './fieldCameras'
 import { resolveSeason } from './seasons/seasons'
 import { planarFrame, type Frame3 } from './sensorFrame'
-import { testMotorParams } from './testkit'
+import { elementSpawns, restBodyFrames } from './elements/spawn'
+import { ballLayer, ballLayerOfStates, testMotorParams } from './testkit'
 import { FieldVision, tagsInput } from './vision'
 import { PhysicsWorld } from './world'
 import type {
@@ -420,5 +422,156 @@ describe('성능 (A13)', () => {
     const median = times[times.length >> 1]
     console.info(`4d 카메라 프레임 하나 중앙값 ${median.toFixed(4)} ms (목표 0.3 ms)`)
     expect(median).toBeLessThan(5)
+  })
+})
+
+describe('성능 (6c)', () => {
+  it('웹캠 둘·공 34개: 프레임 하나의 중앙값 증가 기록, CI 상한 0.25 ms', () => {
+    const cams: SimCameraSpec[] = [
+      FRONT_CAMERA,
+      { device: 'Webcam 2', mount: mount(-1, HALF, 0.1, 0.25, UP30, 0.3), model: 'gobilda3122' }
+    ]
+    const cameras = new FieldCameras(BIOBUZZ, [false, false], cams, { enabled: false, seed: 0 })
+    const chassis = planarFrame(AUDIENCE_START)
+    const out = { 'Webcam 1': camOut(), 'Webcam 2': camOut() }
+    const put: CameraPut = () => {}
+    // 시작 배치 전부 + 앞 프리로드 넷 = 34개
+    const states = elementSpawns(
+      BIOBUZZ,
+      {
+        groups: ['garden', 'flower', 'hiveCell'],
+        preloads: [0, 1, 2, 3].map((k) => ({
+          kind: 'pollen' as const,
+          body: -1,
+          position: { x: 0.05, y: (k - 1.5) * 0.075, z: 0.25 }
+        }))
+      },
+      AUDIENCE_START,
+      restBodyFrames([]),
+      [false, false]
+    )
+    expect(states).toHaveLength(34)
+    const layer = ballLayerOfStates(states)
+    const none: number[] = []
+    const balls: number[] = []
+    for (let i = 0; i < 1100; i++) {
+      const t0 = performance.now()
+      cameras.read(() => chassis, 30 * MS, 35 * MS, out, put)
+      const t1 = performance.now()
+      cameras.read(
+        () => chassis,
+        30 * MS,
+        35 * MS,
+        out,
+        put,
+        undefined,
+        undefined,
+        () => layer
+      )
+      const t2 = performance.now()
+      if (i >= 100) {
+        none.push((t1 - t0) / cams.length)
+        balls.push((t2 - t1) / cams.length)
+      }
+    }
+    const median = (a: number[]): number => a.sort((x, y) => x - y)[a.length >> 1]
+    const withBall = median(balls)
+    const without = median(none)
+    console.info(
+      `6c 카메라 프레임 하나(공 34): 공 없음 ${without.toFixed(4)} ms, 공 있음 ${withBall.toFixed(4)} ms, 증가 ${(withBall - without).toFixed(4)} ms (목표 0.05 ms)`
+    )
+    expect(withBall - without).toBeLessThan(0.25)
+    expect(withBall).toBeLessThan(5)
+  })
+})
+
+describe('FieldCameras 공 가림 (6c)', () => {
+  const chassis = planarFrame(AUDIENCE_START)
+  const frames = (): Frame3 => chassis
+  const cameras = (): FieldCameras =>
+    new FieldCameras(BIOBUZZ, [false, false], [FRONT_CAMERA], { enabled: false, seed: 0 })
+  const out = { 'Webcam 1': camOut() }
+
+  function readWith(
+    c: FieldCameras,
+    tPrev: number | null,
+    t: number,
+    outputs: Outputs,
+    balls?: () => BallRays | null
+  ): [string, string, unknown][] {
+    const puts: [string, string, unknown][] = []
+    c.read(
+      frames,
+      tPrev,
+      t,
+      outputs,
+      (d, k, v) => puts.push([d, k, v]),
+      undefined,
+      undefined,
+      balls
+    )
+    return puts
+  }
+
+  // 렌즈(1.336, −0.32385, 0.3) 앞 0.2 m 축 위의 큰 공: 모든 태그의 시선을 가린다(공은 크기만 쓴다)
+  const lens = { x: BIOBUZZ.perimeter.innerHalf - 2 * HALF, y: AUDIENCE_START.y, z: 0.3 }
+  const axis = { x: -Math.cos(UP30), y: 0, z: Math.sin(UP30) }
+  const wall = (flags = 0): BallRays =>
+    ballLayer([
+      {
+        x: lens.x + axis.x * 0.2,
+        y: lens.y,
+        z: lens.z + axis.z * 0.2,
+        r: 0.15,
+        flags
+      }
+    ])
+
+  it('공 층 콜백은 판정하는 프레임에서만, 카메라마다 한 번 부른다', () => {
+    let calls = 0
+    const balls = (): BallRays | null => {
+      calls++
+      return null
+    }
+    // 첫 step·프레임이 아닌 틱·스트리밍 아님·처리기 끔·다른 패밀리: 부르지 않는다
+    readWith(cameras(), null, 0, out, balls)
+    readWith(cameras(), 25 * MS, 30 * MS, out, balls)
+    readWith(cameras(), 30 * MS, 35 * MS, {}, balls)
+    readWith(cameras(), 30 * MS, 35 * MS, { 'Webcam 1': camOut({ streaming: false }) }, balls)
+    readWith(cameras(), 30 * MS, 35 * MS, { 'Webcam 1': camOut({ aprilTag: false }) }, balls)
+    readWith(cameras(), 30 * MS, 35 * MS, { 'Webcam 1': camOut({ family: 'TAG_25h9' }) }, balls)
+    expect(calls).toBe(0)
+    readWith(cameras(), 30 * MS, 35 * MS, out, balls)
+    expect(calls).toBe(1)
+    // 카메라가 둘이면 판정마다
+    const two = new FieldCameras(
+      BIOBUZZ,
+      [false, false],
+      [FRONT_CAMERA, { ...FRONT_CAMERA, device: 'Webcam 2' }],
+      { enabled: false, seed: 0 }
+    )
+    readWith(two, 30 * MS, 35 * MS, { ...out, 'Webcam 2': camOut() }, balls)
+    expect(calls).toBe(3)
+  })
+
+  it('공이 렌즈 앞을 가리면 tags가 비고, 필드 밖 공(비트 2)이면 그대로, 잠든 공(비트 1)은 가린다', () => {
+    const plain = readWith(cameras(), 30 * MS, 35 * MS, out)
+    expect(tagIds(plain[4][2])).toEqual([30, 31, 34, 35, 36, 37])
+    const hidden = readWith(cameras(), 30 * MS, 35 * MS, out, () => wall())
+    expect(hidden.map(([, key]) => key)).toEqual(plain.map(([, key]) => key))
+    expect(hidden[4][2]).toEqual([])
+    expect(readWith(cameras(), 30 * MS, 35 * MS, out, () => wall(2))).toEqual(plain)
+    expect(readWith(cameras(), 30 * MS, 35 * MS, out, () => wall(1))[4][2]).toEqual([])
+  })
+
+  it('공 층이 없거나 비었거나 시야 밖이면 입력이 바이트까지 같다', () => {
+    const plain = readWith(cameras(), 30 * MS, 35 * MS, out)
+    expect(readWith(cameras(), 30 * MS, 35 * MS, out, () => null)).toEqual(plain)
+    expect(readWith(cameras(), 30 * MS, 35 * MS, out, () => ballLayer([]))).toEqual(plain)
+    const away = ballLayer([
+      { x: -1.5, y: 1.5, z: 0.5 },
+      { x: 0, y: 1.7, z: 0.04 }
+    ])
+    expect(readWith(cameras(), 30 * MS, 35 * MS, out, () => away)).toEqual(plain)
   })
 })
