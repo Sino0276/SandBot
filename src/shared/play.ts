@@ -365,7 +365,7 @@ export type PlayEvent =
       final?: SimElementState[]
       finalHives?: SimHiveState[]
     }
-  // 경기 관측기(6d-1, spec-6d1 §3)의 경기 시계·점수·사건. 점수·시계가 바뀔 때(최대 약 60 Hz)와 사건이 있을 때, 일시 정지·
+  // 경기 관측기(6d-1, spec-6d1 §3)의 경기 시계·점수·사건. 점수·시계가 바뀔 때(최대 약 10 Hz, `MATCH_INTERVAL_MS` 100 ms)와 사건이 있을 때, 일시 정지·
   // Step·끝에 바로 보낸다. events는 마지막으로 보낸 뒤 쌓인 사건 전부(append-only, 빠뜨리지 않는다: 한 번만 나가는
   // simNotice로 못 나르는 반복되는 벌점을 나른다). final은 실행이 끝나 정지 대기까지 마친 마지막 평가 한 번. 점수를 세지
   // 않는 실행에는 오지 않는다(없는 이벤트 = 예전과 같은 바이트)
