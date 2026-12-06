@@ -896,7 +896,7 @@ const en: Messages = {
       final: 'Match over — estimated score: Red {{red}} · Blue {{blue}} (my robot: {{alliance}})',
       finalPlain: 'Match over — estimated score: Red {{red}} · Blue {{blue}}',
       finalLine:
-        '{{alliance}} {{total}}: LEAVE {{leave}} · PARK {{park}} · HIVE TIP {{tips}}× {{tipPoints}} · CELL {{cellCount}} balls {{cellPoints}} · FLOWER owned {{flowersOwned}}, balls {{flowerCount}} {{flowerPoints}} · Bottom NECTAR {{bottomNectar}} {{bottomNectarPoints}} · GARDEN {{gardenCount}} balls {{gardenPoints}} · penalties received {{foulPoints}}',
+        '{{alliance}} {{total}} pts: LEAVE {{leave}} pts · PARK {{park}} pts · HIVE TIP {{tips}}× {{tipPoints}} pts · CELL {{cellCount}} balls {{cellPoints}} pts · FLOWER owned {{flowersOwned}}, balls {{flowerCount}}, {{flowerPoints}} pts · Bottom NECTAR {{bottomNectar}} balls {{bottomNectarPoints}} pts · GARDEN {{gardenCount}} balls {{gardenPoints}} pts · penalties received {{foulPoints}} pts',
       estimateHint:
         'This is an estimated score. Official judging is done by people (CM 10.5). See the Match tab in the panel below for details.'
     },

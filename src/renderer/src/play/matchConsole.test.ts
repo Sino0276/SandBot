@@ -238,13 +238,32 @@ describe('경기 끝(final)', () => {
     expect(lines).toHaveLength(4)
     expect(lines[1]).toBe(allianceScoreLine('red', SCORE, t))
     expect(lines[1]).toContain('빨강 59점')
-    expect(lines[1]).toContain('LEAVE 3')
+    expect(lines[1]).toContain('LEAVE 3점')
+    expect(lines[1]).toContain('PARK 5점')
     expect(lines[1]).toContain('HIVE TIP 2회 25점')
     expect(lines[1]).toContain('FLOWER 소유 1·공 4 8점')
     expect(lines[1]).toContain('받은 페널티 5점')
     expect(lines[2]).toContain('파랑 31점')
     expect(lines[3]).toBe(ko.console.match.estimateHint)
     expect(entryDetailLines(entry, tEn)[3]).toBe(en.console.match.estimateHint)
+  })
+
+  it('영어 득점 내역도 점수마다 "pts"를 붙이고(합계 포함) 개수와 구별된다', () => {
+    const red = allianceScoreLine('red', SCORE, tEn)
+    expect(red).toContain('Red 59 pts:')
+    expect(red).toContain('LEAVE 3 pts')
+    expect(red).toContain('PARK 5 pts')
+    expect(red).toContain('HIVE TIP 2× 25 pts')
+    expect(red).toContain('CELL 2 balls 6 pts')
+    expect(red).toContain('FLOWER owned 1, balls 4, 8 pts')
+    expect(red).toContain('Bottom NECTAR 1 balls 4 pts')
+    expect(red).toContain('GARDEN 3 balls 3 pts')
+    expect(red).toContain('penalties received 5 pts')
+    // 점수 아홉 칸(합계·LEAVE·PARK·TIP·CELL·FLOWER·Bottom NECTAR·GARDEN·받은 페널티) 모두 단위가 붙는다
+    expect(red.match(/ pts/g)).toHaveLength(9)
+    // 한국어도 같은 아홉 칸에 '점'이 붙는다
+    expect(allianceScoreLine('red', SCORE, t).match(/점/g)).toHaveLength(9)
+    expect(allianceScoreLine('blue', SCORE, tEn)).toContain('Blue 31 pts:')
   })
 
   it('검색 글자에 득점 내역이 든다', () => {

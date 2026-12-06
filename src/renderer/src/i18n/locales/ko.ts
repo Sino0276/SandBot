@@ -910,7 +910,7 @@ const ko = {
       final: '경기 끝 — 예상 점수: 빨강 {{red}} · 파랑 {{blue}} (내 로봇: {{alliance}})',
       finalPlain: '경기 끝 — 예상 점수: 빨강 {{red}} · 파랑 {{blue}}',
       finalLine:
-        '{{alliance}} {{total}}점: LEAVE {{leave}} · PARK {{park}} · HIVE TIP {{tips}}회 {{tipPoints}}점 · CELL {{cellCount}}개 {{cellPoints}}점 · FLOWER 소유 {{flowersOwned}}·공 {{flowerCount}} {{flowerPoints}}점 · Bottom NECTAR {{bottomNectar}}개 {{bottomNectarPoints}}점 · GARDEN {{gardenCount}}개 {{gardenPoints}}점 · 받은 페널티 {{foulPoints}}점',
+        '{{alliance}} {{total}}점: LEAVE {{leave}}점 · PARK {{park}}점 · HIVE TIP {{tips}}회 {{tipPoints}}점 · CELL {{cellCount}}개 {{cellPoints}}점 · FLOWER 소유 {{flowersOwned}}·공 {{flowerCount}} {{flowerPoints}}점 · Bottom NECTAR {{bottomNectar}}개 {{bottomNectarPoints}}점 · GARDEN {{gardenCount}}개 {{gardenPoints}}점 · 받은 페널티 {{foulPoints}}점',
       estimateHint:
         '예상 점수입니다. 공식 판정은 사람이 합니다(CM 10.5). 자세한 내용은 아래 패널의 경기 탭을 보세요.'
     },
