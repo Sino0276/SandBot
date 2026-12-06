@@ -26,7 +26,10 @@ import { planarFrame, sensorPose } from './sensorFrame'
 import { testMotorParams } from './testkit'
 import { FieldVision } from './vision'
 import { elementSpawns, restBodyFrames } from './elements/spawn'
+import { ball } from './elements/elementTestkit'
 import { loadStates } from './elements/hiveTestkit'
+import { MatchObserver } from './match/matchObserver'
+import type { MatchEvent } from './match/types'
 import { PhysicsWorld, type PhysicsWorldOptions } from './world'
 import type {
   SimCollider,
@@ -80,6 +83,14 @@ import type {
 // 아홉째와 같고(시험이 대조한다) 아홉째·열째와 앞의 여덟 해시는 6c가 바꾸지 않는다. 구 교차식 자체는 사칙연산과 sqrt만 쓰지만
 // 열한째의 입력은 여섯째·일곱째와 같은 센서·웹캠 모델의 cos·sin·acos·atan·pow·log에 기대므로 Node·Electron을 올릴 때 다시 볼 해시가
 // 하나 늘었다(그 함수 값이 바뀌지 않으면 셋 다 그대로다). 6c A가 잰 값이다.
+//
+// 열두째는 6d-1의 경기 관측기 기준이다(두 장면의 해시를 이은 것: 열째의 BIOBUZZ HIVE 넘어감 장면에 FLOWER <1>(9) 위 입구로 떨어뜨린
+// NECTAR 하나를 더한 것, 그리고 빨강 벽에서 떠나 LOADING ZONE에 걸쳐 서는 메카넘 로봇의 LEAVE·PARK 장면).
+// 입력은 열째의 것(입력, 자세, 하중, 알림, 공·HIVE 상태)에 틱마다 정지 대기 `atRest()`·로봇에 닿은 공 수·TeleOp 관측기와 Autonomous
+// 관측기(둘 다 START t = 0, 빨강)의 경기 시계·점수·사건, 마지막에 Autonomous는 30 s 전에 stop해 확정하고 둘 다 finish한 사건(final)을
+// 더한다. 관측기·접근자는 월드를 읽기만 하므로(차분 시험이 대조한다) 앞의 열한 해시는 6d-1이 바꾸지 않는다. 열두째는 열째와 같은
+// libm(HIVE 중력 토크의 Math.sin, 접촉 반올림)에 기대고 관측기는 사칙연산·sqrt·비교만 써서 새 libm을 넣지 않는다: Node·Electron을
+// 올릴 때 다시 볼 해시가 하나 늘었다(그 함수 값이 바뀌지 않으면 열째와 같이 그대로다). 6d-1 A가 잰 값이다.
 //
 // 해시는 물리 계산이 쓰는 Math.sin·exp 등의 결과에 기대고, V8은 이것을 fdlibm 이식으로 플랫폼과 관계없이 같게 낸다. Node를
 // 올려 이 시험만 깨지면, 4단계 전 커밋의 코드로 같은 Node에서 다시 재어 확인한 뒤에만 값을 바꾼다. 출력열 자체는 초월 함수를
@@ -952,13 +963,141 @@ function ballSensors(): Scenario {
   }
 }
 
+// (12) 6d-1 경기 관측기: (10)의 장면(빨강 HIVE의 위로 향한 CELL에 3N+3P를 던져 한 번 넘어가 쏟아지고, 인테이크가 FLOWER <3>(11)의
+// 맨 아래 POLLEN을 꺼내고, 웹캠이 RED AUDIENCE를 본다)에 FLOWER <1>(9) 위 입구로 떨어뜨린 NECTAR 하나를 더한다. NECTAR는 0.17 s쯤
+// FLOWER의 득점 부피로 들어와 G410 반칙이 되고 그 FLOWER의 소유와 Bottom NECTAR가 된다. GARDEN 공 여덟(알라이언스마다 넷)은 시작
+// 배치 그대로 잠든 채 구역 안에 있고, 위로 향한 CELL의 공은 넘어가기 전 여섯(빨강)·셋(파랑)이다
+const NECTAR_DROP = { x: -1.728254, y: -0.59418, z: 0.7 }
+function matchScene(): Scenario {
+  const base = hiveTip()
+  const initial = [...(base.options?.elements?.initial ?? []), ball('nectarRed', NECTAR_DROP)]
+  return { ...base, options: { elements: { initial } } }
+}
+
+// (12) 둘째 장면: 빨강 벽에 붙어 시작한 메카넘 로봇(LOADING ZONE 안, +Y를 봄)이 0.8 s 앞으로 가 벽에서 떠나 구역 위 변에 외곽이 걸친 채 선다
+// (LEAVE는 벽에서 떨어졌고 PARK는 구역과 겹침). GARDEN 공은 시작 배치 그대로다
+function parkScene(): Scenario {
+  const start = {
+    x: -0.9,
+    y: -resolveSeason('biobuzz').perimeter.innerHalf + HALF,
+    yaw: Math.PI / 2
+  }
+  const base = robotSpec({ start }, { field: { season: 'biobuzz', hiveTipped: [false, false] } })
+  const chassis: SimCollider = {
+    kind: 'box',
+    center: { x: 0, y: 0, z: 0.1 },
+    rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    half: { x: HALF, y: HALF, z: 0.1 },
+    friction: 0.4
+  }
+  const spec: WorldSpec = {
+    ...base,
+    robot: { ...base.robot, start, colliders: [chassis] },
+    elements: { groups: ['garden'], preloads: [] }
+  }
+  const out = (k: number): Outputs =>
+    outputs(k * TICK < 800_000_000 ? mecanum(0.3, 0, 0) : mecanum(0, 0, 0))
+  return { spec, ticks: 240, time: evenly, out }
+}
+
+type MatchTrace = {
+  world: Tick[]
+  hives: SimHiveState[][]
+  teleop: MatchObserver
+  auto: MatchObserver
+  teleopEvents: MatchEvent[]
+  autoEvents: MatchEvent[]
+  rest: boolean[]
+  touching: number[]
+  hash: string
+}
+
+// 열째의 틱 출력에 정지 대기·로봇에 닿은 공 수·두 관측기(TeleOp·Autonomous, 모두 START t = 0, 빨강)의 시계·점수·사건을 더한다.
+// 마지막에 Autonomous는 마지막 틱에 stop(30 s 전이라 LEAVE·PARK가 그때 확정)하고 둘 다 finish한다
+function traceMatch(s: Scenario): MatchTrace {
+  expect(s.spec.version).toBe(8)
+  const field = resolveSeason('biobuzz')
+  const world = new PhysicsWorld(s.spec, s.options)
+  const teleop = new MatchObserver(field, s.spec, {
+    alliance: 'red',
+    flavor: 'teleop',
+    stopAtEnd: false
+  })
+  const auto = new MatchObserver(field, s.spec, {
+    alliance: 'red',
+    flavor: 'autonomous',
+    stopAtEnd: false
+  })
+  const ticks: Tick[] = []
+  const hives: SimHiveState[][] = []
+  const worldRows: unknown[] = []
+  const matchRows: unknown[] = []
+  const teleopEvents: MatchEvent[] = []
+  const autoEvents: MatchEvent[] = []
+  const rest: boolean[] = []
+  const touching: number[] = []
+  for (let k = 0; k < s.ticks; k++) {
+    const t = s.time(k)
+    const input = world.step(t, s.out(k))
+    const tick: Tick = {
+      k,
+      input,
+      pose: world.pose(),
+      loads: world.supportLoads(),
+      notices: world.drainNotices()
+    }
+    ticks.push(tick)
+    const snapshot = world.elementSnapshot() ?? []
+    const hive = world.hiveSnapshot() ?? []
+    hives.push(hive)
+    worldRows.push([tick.k, tick.input, tick.pose, tick.loads, tick.notices, snapshot, hive])
+    const view = world.matchView()
+    teleop.observe(t, 0, view)
+    auto.observe(t, 0, view)
+    const resting = world.atRest()
+    rest.push(resting)
+    touching.push(view.robotTouching)
+    const a = teleop.drainEvents()
+    const b = auto.drainEvents()
+    teleopEvents.push(...a)
+    autoEvents.push(...b)
+    matchRows.push([
+      k,
+      resting,
+      view.robotTouching,
+      teleop.clock(),
+      teleop.score(),
+      auto.clock(),
+      auto.score(),
+      a,
+      b
+    ])
+  }
+  const end = s.time(s.ticks - 1)
+  auto.stop(end, 0, world.matchView())
+  teleop.finish(end, 0, world.matchView())
+  auto.finish(end, 0, world.matchView())
+  const a = teleop.drainEvents()
+  const b = auto.drainEvents()
+  teleopEvents.push(...a)
+  autoEvents.push(...b)
+  matchRows.push(['end', teleop.clock(), teleop.score(), auto.clock(), auto.score(), a, b])
+  // 기준이 실패한 풀이를 담지 않게(열째와 같다): LCP 실패 알림이 없고 월드 부분에 null이 없다
+  expect(ticks.some((t) => t.notices.some((n) => n.code === 'worldError'))).toBe(false)
+  expect(JSON.stringify(worldRows)).not.toContain('null')
+  const hash = createHash('sha256')
+    .update(JSON.stringify([worldRows, matchRows]))
+    .digest('hex')
+  return { world: ticks, hives, teleop, auto, teleopEvents, autoEvents, rest, touching, hash }
+}
+
 // 시나리오가 덮으려는 것을 실제로 지나가는지(해시만으로는 시나리오가 아무 일도 하지 않아도 통과한다)
 const seen = (ticks: Tick[], device: string, key: string, value: unknown): boolean =>
   ticks.some((t) => t.input[device]?.[key] === value)
 const notified = (ticks: Tick[], code: string): boolean =>
   ticks.some((t) => t.notices.some((n) => n.code === code))
 
-describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감, 열한째는 6c 센서가 보는 공)", () => {
+describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감, 열한째는 6c 센서가 보는 공, 열두째는 6d-1 경기 관측기)", () => {
   it('메카넘 + Pinpoint + 리프트', () => {
     const { ticks, hash } = trace(mecanumLift())
     const last = ticks[ticks.length - 1].pose
@@ -1260,6 +1399,72 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
     expect(visibleFrames).toBeGreaterThan(5)
     expect(hash).toBe('7e3ffa34921b3ebbe3b3cfb3fe961d6e27b4fd8bae9729951db4625f91fea660')
   }, 120_000)
+
+  it('6d-1 경기 관측기(BIOBUZZ HIVE 넘어감 + FLOWER에 떨어뜨린 NECTAR, TeleOp·Autonomous 관측기, 같은 프로세스에서 두 번 바이트가 같다)', () => {
+    const first = [traceMatch(matchScene()), traceMatch(parkScene())]
+    const second = [traceMatch(matchScene()), traceMatch(parkScene())]
+    expect(second.map((t) => t.hash)).toEqual(first.map((t) => t.hash))
+    const run = second[0]
+    const park = second[1]
+    const hash = createHash('sha256')
+      .update(second.map((t) => t.hash).join('\n'))
+      .digest('hex')
+    const { teleop, auto, teleopEvents, autoEvents, rest, touching } = run
+    // HIVE가 한 번 넘어가 TIP이 한 번씩 센다(TeleOp 열과 AUTO 열)
+    const tips = (events: MatchEvent[]): MatchEvent[] => events.filter((e) => e.kind === 'tip')
+    expect(tips(teleopEvents)).toHaveLength(1)
+    expect(tips(autoEvents)).toHaveLength(1)
+    expect(tips(teleopEvents)[0]).toMatchObject({ hive: 'red', phase: 'teleop', points: 20 })
+    expect(tips(autoEvents)[0]).toMatchObject({ hive: 'red', phase: 'auto', points: 20 })
+    // 떨어뜨린 NECTAR가 득점 부피로 들어오는 순간 G410 한 번(상대 파랑에게 20점)
+    const fouls = teleopEvents.filter((e) => e.kind === 'foul')
+    expect(fouls).toHaveLength(1)
+    expect(fouls[0]).toMatchObject({
+      rule: 'G410',
+      penalty: 'major',
+      offender: 'red',
+      credit: 'blue',
+      points: 20,
+      params: { structure: '9' }
+    })
+    // 마지막 평가: 두 관측기 모두 final 사건 하나를 낸다
+    expect(teleopEvents.filter((e) => e.kind === 'final')).toHaveLength(1)
+    expect(autoEvents.filter((e) => e.kind === 'final')).toHaveLength(1)
+    const score = teleop.score()
+    // CELL: 넘어가기 전에는 빨강 여섯·파랑 셋이 들어 있었고(쏟아진 뒤 빨강은 0), GARDEN 넷씩, FLOWER <1>은 NECTAR가 소유
+    expect(run.world).toHaveLength(1000)
+    expect(score.red.tipsTeleop).toBe(1)
+    expect(score.red.tipPoints).toBe(20)
+    expect(score.red.cellCount).toBe(0)
+    expect(score.blue.cellCount).toBe(3)
+    expect(score.red.gardenCount).toBe(4)
+    expect(score.blue.gardenCount).toBe(4)
+    expect(score.red.flowersOwned).toBe(1)
+    expect(score.red.flowerCount).toBeGreaterThanOrEqual(1)
+    expect(score.red.bottomNectar).toBe(1)
+    expect(score.blue.foulPoints).toBe(20)
+    // Autonomous 열은 TIP만 점수다(CELL·GARDEN·FLOWER는 개수만)
+    const autoScore = auto.score()
+    expect(autoScore.red).toMatchObject({ tipsAuto: 1, tipPoints: 20, total: 20 })
+    expect(autoScore.red.gardenCount).toBe(4)
+    expect(autoScore.red.gardenPoints).toBe(0)
+    expect(autoScore.red.flowerPoints).toBe(0)
+    // 정지 대기: 처음에는 쉬지 않고(HIVE·NECTAR가 움직임) 로봇이 끝까지 후진하므로 장면 끝에도 쉬지 않는다. 로봇은 공을 쥐지 않는다
+    expect(rest[0]).toBe(false)
+    expect(rest[rest.length - 1]).toBe(false)
+    expect(Math.max(...touching)).toBeLessThan(5)
+    // 둘째 장면: 벽에서 떠나 구역에 걸친 로봇. Autonomous는 30 s 전에 stop해 LEAVE 3 + PARK 5, TeleOp은 PARK 5만(LEAVE는 AUTO 열)
+    const parkAuto = park.auto.score()
+    const parkTeleop = park.teleop.score()
+    expect(parkAuto.red).toMatchObject({ leave: 3, park: 5, total: 8 })
+    expect(parkTeleop.red).toMatchObject({ leave: 0, park: 5 })
+    expect(parkTeleop.red.gardenCount).toBe(4)
+    expect(parkTeleop.blue.gardenCount).toBe(4)
+    expect(park.world[park.world.length - 1].pose.y).toBeGreaterThan(
+      -resolveSeason('biobuzz').perimeter.innerHalf + HALF + 0.05
+    )
+    expect(hash).toBe('fbc12d15702c63b27aea10bda9dff6f1393c19105d8fd76f31741317d93bc1f0')
+  }, 240_000)
 
   it('바퀴·관절 없음', () => {
     const { ticks, hash } = trace(motorsOnly())

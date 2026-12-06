@@ -26,7 +26,7 @@ import {
 import { BodyCollision, bodyCollisionNeeded } from './bodyCollision'
 import { ElementWorld, type ElementWorldOptions } from './elements/elementWorld'
 import type { GameState } from './elements/gameState'
-import type { MatchView } from './match/types'
+import type { MatchHiveView, MatchView } from './match/types'
 import {
   isBlockingNormal,
   ROLLER_RESISTANCE,
@@ -124,6 +124,11 @@ import type {
 // elements가 없으면 공 코드가 하나도 돌지 않아 6 전의 연산 그대로다(기준 해시 여덟).
 
 export const SUBSTEP_NANOS = 1_000_000
+// 정지 대기(6d-1 atRest): 로봇이 쉰다고 보는 문턱 [가정: "at rest"의 수치 정의가 없다(CM 10.5 A·C·D·E, FIRST Q&A 54 미답). 공 잠들기
+// 문턱(5 mm/s)과 같은 자릿수로 평면 속력 5 mm/s, 요 속도 0.01 rad/s, 관절 속도 0.01(rad/s 또는 m/s)]
+export const AT_REST_PLANAR_SPEED = 0.005
+export const AT_REST_YAW_RATE = 0.01
+export const AT_REST_JOINT_SPEED = 0.01
 // 한 번에 이보다 많은 하위 단계로 나누지 않는다(아주 긴 구간은 하위 단계가 1 ms보다 길어진다)
 const MAX_SUBSTEPS = 10_000
 // OTOS 가속도 레지스터 범위: SparkFun OTOS 드라이버의 int16 변환이 선가속 ±16 g, 각가속 ±1000π rad/s²다
@@ -289,6 +294,8 @@ export class PhysicsWorld {
   private readonly bodyCollision: BodyCollision | null
   // 움직이는 경기 요소(6a: 세계 설명에 elements가 있을 때만)
   private readonly elements: ElementWorld | null
+  // matchView()가 다시 채워 돌려주는 객체(첫 호출에 만든다)
+  private matchViewObject: MatchView | null = null
   // 다음 허브 제어 표본 시각(ns)
   private nextSample = 0
 
@@ -503,13 +510,51 @@ export class PhysicsWorld {
     return this.elements ? this.elements.hiveSnapshot() : null
   }
 
-  // 경기 관측기(6d-1)용 읽기 전용 상태. 계약 단계의 뼈대(6d-1 A가 채운다: 6c rayLayer·hiveSnapshot·pose·로봇 충돌체 접촉 수)
-  matchView(): MatchView | null {
-    return null
+  // 경기 관측기(6d-1 spec §2)용 읽기 전용 상태: 지금 pose()와 같은 로봇 자세, 6c 공 층(rayLayer), FieldSpec.hives 순서의 HIVE 각·넘어간
+  // 횟수·잠듦, 마지막 하위 단계에서 로봇에 닿은 공 수. 같은 객체를 다시 채워 돌려주므로 틱을 넘어 쥐지 않는다(rayLayer와 같다).
+  // 어떤 상태도 바꾸지 않는다(몇 번을 불러도 step() 결과는 같다. 시험이 대조한다)
+  matchView(): MatchView {
+    const elements = this.elements
+    let view = this.matchViewObject
+    if (view === null) {
+      const hives: MatchHiveView[] = []
+      for (let k = 0; elements && k < elements.hiveCount; k++)
+        hives.push({ key: elements.hiveKeyAt(k), angle: 0, tips: 0, asleep: true })
+      view = { pose: null, balls: null, hives, robotTouching: 0 }
+      this.matchViewObject = view
+    }
+    view.pose = this.pose()
+    view.balls = elements ? elements.rayLayer() : null
+    if (elements) {
+      const hives = view.hives as MatchHiveView[]
+      for (let k = 0; k < hives.length; k++) {
+        const hive = hives[k]
+        hive.angle = elements.hiveAngleAt(k)
+        hive.tips = elements.hiveTipsAt(k)
+        hive.asleep = elements.hiveAsleepAt(k)
+      }
+    }
+    view.robotTouching = elements ? elements.robotTouchCount() : 0
+    return view
   }
 
-  // 정지 대기(6d-1). 계약 단계의 뼈대(6d-1 A가 채운다: 공 잠듦/밖·HIVE 잠듦·로봇 속도 ≈ 0)
+  // 정지 대기(6d-1 spec §2): 모든 공이 쉬고(잠듦·필드 밖·0.5 s 느림) 움직이는 HIVE가 쉬고, 로봇 평면 속력·요 속도·관절 속도가 문턱 아래인지
+  // [가정: "멈춤"의 수치 정의가 없다(Q&A 54 미답). 문턱은 공 잠들기(5 mm/s)와 같은 자릿수]. 공·HIVE가 없는 세계는 로봇만 본다.
+  // 어떤 상태도 바꾸지 않는다
   atRest(): boolean {
+    const elements = this.elements
+    if (elements && !elements.allAtRest()) return false
+    const art = this.articulation
+    if (art === null) return true
+    const base = art.baseVelocity()
+    if (
+      base &&
+      (base.vx * base.vx + base.vy * base.vy >= AT_REST_PLANAR_SPEED * AT_REST_PLANAR_SPEED ||
+        Math.abs(base.omega) >= AT_REST_YAW_RATE)
+    )
+      return false
+    if (this.spec.joints.length > 0)
+      for (const speed of art.qd()) if (Math.abs(speed) >= AT_REST_JOINT_SPEED) return false
     return true
   }
 

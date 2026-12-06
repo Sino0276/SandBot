@@ -646,6 +646,7 @@ export function checkFieldSpec(spec: FieldSpec): string[] {
   })
 
   if (spec.elements) checkElements(spec, spec.elements, errors)
+  checkScoring(spec, errors)
 
   // 대칭(Rz(π), 형상으로 비교)
   spec.structures.forEach((s, i) => {
@@ -718,6 +719,46 @@ export function checkFieldSpec(spec: FieldSpec): string[] {
     if (!found) errors.push(`startPresets[${i}]: no Rz(pi) counterpart`)
   })
   return errors
+}
+
+// 득점표(6d-1, spec-6d1 §1.2): 구간·점수·부피·공간의 모양. 득점표는 경기 요소와 함께만 있다(둘 다 있거나 둘 다 없다: 공이 없는 시즌은
+// 점수를 세지 않는다). 부품이 있는 FLOWER 구조물은 위 고리 부품(flowerRingTop)이 하나 이상이고 모두 같은 (x, y) 중심이어야 한다:
+// 그 중심이 FLOWER 축이다(관측기가 거기서 읽는다. 부품이 없는 FLOWER는 봉투 상자 중심이 축이다) [결정: 명세는 "정확히 하나"라 했지만
+// 6b 데이터는 위 고리를 로봇용 볼록 기둥 하나와 공용 22.5° 조각 16개로 갈라 같은 이름 17개를 둔다. 같은 축 중심이면 읽는 값이 하나다]
+function checkScoring(spec: FieldSpec, errors: string[]): void {
+  const scoring = spec.scoring ?? null
+  if ((scoring === null) !== (spec.elements === null))
+    errors.push(`scoring: ${scoring === null ? 'missing' : 'present'} without matching elements`)
+  if (scoring === null) return
+  const { periods, finalSeconds, points, fouls, flowerVolume, cellCavity, leaveClearance } = scoring
+  if (!(isPositive(periods.auto) && isPositive(periods.transition) && isPositive(periods.teleop)))
+    errors.push('scoring.periods: not positive')
+  if (!(Number.isFinite(finalSeconds) && finalSeconds > 0 && finalSeconds < periods.teleop))
+    errors.push('scoring.finalSeconds: not in (0, periods.teleop)')
+  for (const [name, value] of Object.entries({ ...points, ...fouls }))
+    if (!(Number.isFinite(value) && value >= 0)) errors.push(`scoring.points: ${name}`)
+  if (!(Number.isFinite(flowerVolume.zLow) && flowerVolume.zLow < flowerVolume.zHigh))
+    errors.push('scoring.flowerVolume: z not ordered')
+  if (!isPositive(flowerVolume.radius)) errors.push('scoring.flowerVolume: radius')
+  const c = cellCavity
+  if (!(
+    Number.isFinite(c.xBack) &&
+    c.xBack > 0 &&
+    c.xBack < c.xMouth &&
+    isPositive(c.yHalf) &&
+    c.zFloor < c.zApex &&
+    isPositive(c.roofSlope)
+  ))
+    errors.push('scoring.cellCavity: not ordered')
+  if (!(Number.isFinite(leaveClearance) && leaveClearance >= 0))
+    errors.push('scoring.leaveClearance')
+  spec.structures.forEach((s, i) => {
+    if (s.key !== 'flower' || s.carrier !== 'field' || s.parts === undefined) return
+    const rings = s.parts.filter((part) => part.key === 'flowerRingTop')
+    const axis = rings[0]?.shape.center
+    if (!axis || !rings.every((r) => r.shape.center.x === axis.x && r.shape.center.y === axis.y))
+      errors.push(`structures[${i}]: scoring needs a flowerRingTop axis`)
+  })
 }
 
 // 경기 요소 배치 허용(m): 벽·서로·바닥에 닿게 놓은 공은 반올림만큼만 겹친다

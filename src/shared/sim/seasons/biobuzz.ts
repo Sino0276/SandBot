@@ -7,6 +7,7 @@ import type {
   FieldPart,
   FieldPartKey,
   FieldRect,
+  FieldScoring,
   FieldSpec,
   FieldStartPreset,
   FieldStructure,
@@ -978,6 +979,52 @@ const BLUE_PRESET_KEYS = [
   'audienceWallCenter'
 ]
 
+// ---- 득점표(6d-1, spec-6d1 §1.2) ----
+// 경기 구간·점수·페널티는 공식 규정에서 읽은 값이고 FLOWER 득점 부피·CELL 공간·LEAVE 허용 오차는 [가정]이다. 숫자는 위 6b 상수를
+// 그대로 참조한다(다시 적지 않는다: 같은 double). 새 Math.sin·cos를 넣지 않는다.
+const BIOBUZZ_SCORING: FieldScoring = {
+  // [확인: CM 10.1·10.4, Table 9-1: AUTO 30 s, 전환 8 s, TELEOP 2:00]
+  periods: { auto: 30, transition: 8, teleop: 120 },
+  // [확인: CM G410, 9.11 "60 seconds left": TELEOP 시계 기준 남은 60초부터 FLOWER 득점이 시작된다]
+  finalSeconds: 60,
+  // [확인: CM Table 10-2 BIOBUZZ Point Values: LEAVE 3(AUTO), PARK 5·5, HIVE TIP 20·20, CELL 안 공 2(TELEOP), Bottom NECTAR 5,
+  // 소유한 FLOWER 안 공 2, GARDEN 안 공 1(모두 TELEOP)]
+  points: {
+    leave: 3,
+    parkAuto: 5,
+    parkTeleop: 5,
+    tipAuto: 20,
+    tipTeleop: 20,
+    cell: 2,
+    flower: 2,
+    bottomNectar: 5,
+    garden: 1
+  },
+  // [확인: CM Table 10-4: MINOR FOUL 5점, MAJOR FOUL 20점(상대 알라이언스 점수)]
+  fouls: { minor: 5, major: 20 },
+  // FLOWER 득점 부피: 가운데 고리 윗면부터 위 고리 아랫면까지, 반지름은 위 고리 구멍 [가정: CM 10.5.2는 "위 고리와 가운데 고리 사이"
+  // 이고 공식 치수는 CAD Reference 10-4(Onshape, 로그인 필요)라 읽지 못했다. 6b 케이지 CAD 값으로 짠 어림이다. 대체: 그 Onshape
+  // "FLOWER Scoring Volume" 요소를 읽거나 FIRST Q&A로 확인. Q&A 30의 질문자는 4.03 in를 말했지만 확인되지 않았다]
+  flowerVolume: {
+    zLow: FLOWER_RING_MIDDLE_W[1],
+    zHigh: FLOWER_RING_TOP_W[0],
+    radius: FLOWER_RING_TOP_HOLE
+  },
+  // 위로 향한 CELL 안: 6b 트레이의 CAD 값(몸체 틀)으로 짠 오각형 단면 공간 [확인: 위 CELL_* 상수, 공식 필드 CAD] [가정: 공 중심이
+  // 이 공간 안이면 CELL에 남았다고 본다(CM 10.5.1 "left in an upward-facing CELL"의 수치 정의가 없다). 대체: FIRST Q&A 또는 심판 판정]
+  cellCavity: {
+    xBack: CELL_X_BACK,
+    xMouth: CELL_X_MOUTH,
+    yHalf: CELL_Y,
+    zFloor: CELL_Z_FLOOR,
+    zApex: CELL_Z_APEX,
+    roofSlope: CELL_ROOF_SLOPE
+  },
+  // [가정: CM 10.5.4 LEAVE "no longer contacting the perimeter wall"에 접촉 허용 오차 수치가 없다. 1 mm 이하로 벽에 붙은 것을
+  // 접촉으로 본다. 대체: 필드 심판의 판정]
+  leaveClearance: 0.001
+}
+
 export const BIOBUZZ_FIELD: FieldSpec = deepFreeze<FieldSpec>({
   season: 'biobuzz',
   walls: { plusX: 'audience', minusX: 'scoring', plusY: 'blue', minusY: 'red' },
@@ -1021,5 +1068,6 @@ export const BIOBUZZ_FIELD: FieldSpec = deepFreeze<FieldSpec>({
       ...RED_HIVE_NECTAR_START.map(mirrorElementPlacement),
       ...RED_HIVE_NECTAR_TIPPED.map(mirrorElementPlacement)
     ]
-  }
+  },
+  scoring: BIOBUZZ_SCORING
 })

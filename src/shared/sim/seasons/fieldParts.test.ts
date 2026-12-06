@@ -104,12 +104,31 @@ function withParts(index: number, parts: readonly FieldPart[]): FieldStructure {
   return { ...biobuzz.structures[index], parts }
 }
 
-// FLOWER 9에 parts를 두고 그 짝 10은 거울로 만든 판(elements는 그대로)
+// 위 고리 자리표시(공 전용, 봉투 안): 득점표(6d-1)가 부품이 있는 FLOWER의 축을 flowerRingTop 부품 중심에서 읽는다
+const RING_TOP: FieldPart = {
+  shape: {
+    kind: 'box',
+    center: { x: AXIS.x, y: AXIS.y, z: 0.53 },
+    rotation: zero,
+    size: { x: 0.1, y: 0.1, z: 0.02 }
+  },
+  robots: false,
+  balls: true,
+  key: 'flowerRingTop'
+}
+
+// FLOWER 9에 parts를 두고 그 짝 10은 거울로 만든 판(elements는 그대로). 위 고리 자리표시가 없으면 더한다(맨 뒤라 부품 순번이 그대로)
 function flowerSpec(parts: readonly FieldPart[], mirrorParts = parts.map(mirrorPart)): FieldSpec {
+  const withTop = (list: readonly FieldPart[], top: FieldPart): FieldPart[] =>
+    list.some((p) => p.key === 'flowerRingTop') ? [...list] : [...list, top]
+  const own = withTop(parts, RING_TOP)
   const structures = biobuzz.structures.map((s, i) => {
-    if (i === FLOWER) return withParts(FLOWER, parts)
+    if (i === FLOWER) return withParts(FLOWER, own)
     if (i === FLOWER_MIRROR)
-      return { ...mirrorStructure(withParts(FLOWER, parts)), parts: mirrorParts }
+      return {
+        ...mirrorStructure(withParts(FLOWER, own)),
+        parts: withTop(mirrorParts, mirrorPart(RING_TOP))
+      }
     return s
   })
   return { ...biobuzz, structures }
