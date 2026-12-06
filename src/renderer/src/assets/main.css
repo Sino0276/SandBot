@@ -3125,6 +3125,16 @@ button.usage-header:hover {
   margin: 4px 0 8px;
 }
 
+/* 다른 설정(점수·경기 시계)을 꺼서 지금은 적용되지 않는 칸: 흐리게 보이되 그대로 눌러지고 값은 남는다(6d-1 리뷰) */
+.preferences-check.is-inactive,
+.inspector-note .is-inactive {
+  opacity: 0.6;
+}
+
+.preferences-inactive-reason {
+  color: #e0b341;
+}
+
 /* 하이어라키 맨 위 Field 줄(시즌 필드, Unity 씬 머리 줄 자리). 긴 시즌 문자열은 말줄임표, title에 전체 */
 .tree-field-row {
   font-weight: 600;

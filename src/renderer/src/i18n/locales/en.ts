@@ -691,10 +691,12 @@ const en: Messages = {
         'The alliance of the simulated robot. The Match tab highlights this column of the estimated score, and LEAVE, PARK (its own LOADING ZONE) and rule violations (G410) are charged to this alliance. A personal run setting: it is not saved in the project. Same value as in the Field inspector.',
       matchScore: 'Score and match clock (estimate)',
       matchScoreHint:
-        'Counts the match phase (AUTO, transition, TELEOP, ended), an estimated score and rule notices. Off leaves the Match tab empty and runs the simulator without scoring (ball physics is unchanged). Used only in seasons with a scoring table (BIOBUZZ); official judging is done by people.',
+        'Counts the match phase (AUTO, transition, TELEOP, ended), an estimated score and rule notices. Off leaves the Match tab empty and runs the simulator without scoring (ball physics is unchanged). Used only in seasons with a scoring table (BIOBUZZ); official judging is done by people. Turning this off also turns off the automatic TeleOp stop below (the match clock is what tells it the time).',
       autoStopTeleop: 'Stop TeleOp automatically at the match end (2:00)',
       autoStopTeleopHint:
-        'On, a TeleOp OpMode is stopped 2:00 after START (the match time limit). Off (default), it runs until you stop it. Applies only to runs in seasons with a scoring table.',
+        'On, a TeleOp OpMode is stopped 2:00 after START (the match time limit). Off (default), it runs until you stop it. Applies only to runs with score and match clock on in a season with a scoring table (BIOBUZZ); with score and match clock off nothing stops automatically, even if this box is checked.',
+      autoStopTeleopInactive:
+        'Score and match clock are off right now, so this does not apply (the setting is kept and applies again when you turn the box above back on).',
       nextRun: 'Changes apply from the next INIT. The run speed is set in the toolbar.'
     }
   },

@@ -2,6 +2,7 @@ import i18n from 'i18next'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { initReactI18next } from 'react-i18next'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import en from '../../i18n/locales/en'
 import ko from '../../i18n/locales/ko'
 import { DEFAULT_PLAY_SETTINGS } from '../playSettings'
 import { usePlayStore } from '../playStore'
@@ -76,6 +77,63 @@ describe('SimulationPreferences 경기 구역(6d-1)', () => {
     expect(html).toContain('<option value="blue" selected="">파랑</option>')
     expect(checkbox(html, 'matchScore')).not.toContain('checked=""')
     expect(checkbox(html, 'autoStopTeleop')).toContain('checked=""')
+  })
+})
+
+describe('SimulationPreferences TeleOp 자동 정지와 점수·경기 시계의 관계(6d-1 리뷰)', () => {
+  const matchHtml = (settings: object): string => {
+    Object.assign(initial, { settings: { ...DEFAULT_PLAY_SETTINGS, ...settings } })
+    const html = renderToStaticMarkup(<SimulationPreferences />)
+    return html.slice(html.indexOf('id="preferences-match"'))
+  }
+  // TeleOp 자동 정지 칸의 label 여는 태그
+  const autoStopLabel = (html: string): string => {
+    const input = html.indexOf('data-match-setting="autoStopTeleop"')
+    return html.slice(
+      html.lastIndexOf('<label', input),
+      html.indexOf('>', html.lastIndexOf('<label', input)) + 1
+    )
+  }
+
+  it('점수·경기 시계가 켜져 있으면 자동 정지 칸은 흐리지 않고 이유 줄도 없다', () => {
+    const html = matchHtml({ matchScore: true, autoStopTeleop: true })
+    expect(autoStopLabel(html)).not.toContain('is-inactive')
+    expect(html).not.toContain('data-match-setting="autoStopTeleopInactive"')
+    expect(html).not.toContain(ko.preferences.simulation.autoStopTeleopInactive)
+  })
+
+  it('점수·경기 시계를 끄면 자동 정지 칸은 흐리게 보이고 이유를 덧붙이되 눌러지고 값은 남는다', () => {
+    const html = matchHtml({ matchScore: false, autoStopTeleop: true })
+    expect(autoStopLabel(html)).toContain('preferences-check is-inactive')
+    expect(html).toContain('<span class="is-inactive">')
+    expect(html).toContain(ko.preferences.simulation.autoStopTeleopInactive)
+    // 비활성(disabled)으로 막지 않고 저장된 값을 그대로 보인다
+    const input = html.match(/<input[^>]*data-match-setting="autoStopTeleop"[^>]*>/)![0]
+    expect(input).not.toContain('disabled')
+    expect(input).toContain('checked=""')
+    // 이유 줄을 설명으로 건다
+    expect(input).toContain('aria-describedby="preferences-auto-stop-teleop-note"')
+    expect(html).toContain('id="preferences-auto-stop-teleop-note"')
+  })
+
+  it('두 도움말이 서로의 의존을 말한다(ko·en)', () => {
+    const { autoStopTeleopHint, matchScoreHint, autoStopTeleopInactive } = ko.preferences.simulation
+    expect(autoStopTeleopHint).toContain('점수·경기 시계를 켜고')
+    expect(autoStopTeleopHint).toContain('점수·경기 시계를 끄면')
+    expect(autoStopTeleopHint).toContain('자동 STOP은 일어나지 않습니다')
+    expect(matchScoreHint).toContain('TeleOp 자동 STOP도 함께 꺼집니다')
+    expect(autoStopTeleopInactive).toContain('점수·경기 시계가 꺼져 있어')
+    const enText = en.preferences.simulation
+    expect(enText.autoStopTeleopHint).toContain('score and match clock on')
+    expect(enText.autoStopTeleopHint).toContain('nothing stops automatically')
+    expect(enText.matchScoreHint).toContain('automatic TeleOp stop')
+    expect(enText.autoStopTeleopInactive).toContain('Score and match clock are off')
+  })
+
+  it('도움말 글자는 두 칸의 줄에 그대로 들어간다', () => {
+    const html = matchHtml({ matchScore: true })
+    expect(html).toContain(ko.preferences.simulation.matchScoreHint)
+    expect(html).toContain(ko.preferences.simulation.autoStopTeleopHint)
   })
 })
 
