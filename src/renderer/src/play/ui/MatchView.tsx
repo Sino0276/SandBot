@@ -121,12 +121,14 @@ function MatchView(): React.JSX.Element {
           {rows.map((row) => (
             <tr
               key={row.key}
-              className={[
-                row.key === 'total' && 'is-total',
-                autonomous && TELEOP_ONLY_ROWS.includes(row.key) && 'is-teleop-only'
-              ]
-                .filter(Boolean)
-                .join(' ')}
+              className={
+                [
+                  row.key === 'total' && 'is-total',
+                  autonomous && TELEOP_ONLY_ROWS.includes(row.key) && 'is-teleop-only'
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               data-match-row={row.key}
             >
               <th scope="row" className="match-item" title={t(`match.rowHints.${row.key}`)}>
