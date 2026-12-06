@@ -92,7 +92,23 @@ describe('SimulationPreferences 처리기', () => {
     }
   })
 
-  it('6d-1: 알라이언스 선택칸이 updateSettings({ alliance })를 부르고 모르는 값은 빨강으로 본다', () => {
+  it('6d-1 리뷰: 점수·경기 시계가 꺼져 흐려 보여도 자동 정지 체크는 그대로 눌러지고 값을 보낸다', () => {
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, matchScore: false, autoStopTeleop: false }
+    state.updateSettings.mockClear()
+    const label = labelWith(SimulationPreferences(), 'preferences.simulation.autoStopTeleop')!
+    expect(label.props.className).toBe('preferences-check is-inactive')
+    const input = elements(label.props.children as ReactNode).find((e) => e.type === 'input')!
+    expect(input.props.disabled).toBeUndefined()
+    expect(input.props.checked).toBe(false)
+    ;(input.props.onChange as (event: unknown) => void)({ target: { checked: true } })
+    expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ autoStopTeleop: true })
+    // 점수·경기 시계를 켜면 흐리지 않다
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, matchScore: true }
+    const active = labelWith(SimulationPreferences(), 'preferences.simulation.autoStopTeleop')!
+    expect(active.props.className).toBe('preferences-check')
+  })
+
+  it('6d-1: 얼라이언스 선택칸이 updateSettings({ alliance })를 부르고 모르는 값은 빨강으로 본다', () => {
     state.settings = { ...DEFAULT_PLAY_SETTINGS, alliance: 'red' }
     const select = elements(SimulationPreferences()).find(
       (element) => element.type === 'select' && element.props['data-match-setting'] === 'alliance'

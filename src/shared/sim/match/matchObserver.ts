@@ -114,7 +114,7 @@ export class MatchObserver {
   // final은 실제로 흐른 시간 그대로다(정지 대기 중의 TIP·반칙은 그때의 시각이다)
   private stopElapsed = 0
 
-  // field: 얼린 FieldSpec(시즌), spec: 세계 설명(로봇 외곽 footprint), options: 알라이언스·OpMode 종류
+  // field: 얼린 FieldSpec(시즌), spec: 세계 설명(로봇 외곽 footprint), options: 얼라이언스·OpMode 종류
   constructor(field: FieldSpec, spec: WorldSpec, options: MatchOptions) {
     this.field = field
     this.spec = spec
@@ -304,7 +304,7 @@ export class MatchObserver {
       const delta = hive.tips - this.lastTips[k]
       this.lastTips[k] = hive.tips
       if (!counting || delta <= 0) continue
-      // 점수는 그 HIVE 색 알라이언스 몫 [가정: CM 10.5.1은 누구 몫인지 말하지 않는다(Q&A 59 미답)]. 열(AUTO·TELEOP)은 OpMode 종류가 정한다
+      // 점수는 그 HIVE 색 얼라이언스 몫 [가정: CM 10.5.1은 누구 몫인지 말하지 않는다(Q&A 59 미답)]. 열(AUTO·TELEOP)은 OpMode 종류가 정한다
       const alliance: Alliance = hive.key === 'hiveRed' ? 'red' : 'blue'
       const points = this.autonomous ? scoring.points.tipAuto : scoring.points.tipTeleop
       const side = this.total[alliance]
@@ -427,7 +427,7 @@ export class MatchObserver {
     kind: string,
     scoring: FieldScoring
   ): void {
-    // 위반한 쪽은 시뮬레이션하는 로봇의 알라이언스다 [가정: 로봇 하나라 부피로 들어온 NECTAR는 그 로봇 탓이다]. 점수는 상대 몫
+    // 위반한 쪽은 시뮬레이션하는 로봇의 얼라이언스다 [가정: 로봇 하나라 부피로 들어온 NECTAR는 그 로봇 탓이다]. 점수는 상대 몫
     const credit = other(this.own)
     this.total[credit].foulPoints += scoring.fouls.major
     this.push({
@@ -665,7 +665,7 @@ export class MatchObserver {
     return null
   }
 
-  // GARDEN: 공의 수평 원판이 구역 사각형과 겹치면(누가 넣었든) 그 구역 알라이언스 몫, 공은 첫 구역에만
+  // GARDEN: 공의 수평 원판이 구역 사각형과 겹치면(누가 넣었든) 그 구역 얼라이언스 몫, 공은 첫 구역에만
   private countGardens(balls: NonNullable<MatchView['balls']>): void {
     const centers = balls.centers
     const radii = balls.radii

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Alliance } from '../../../../shared/sim/match/types'
 import { allianceText } from '../consoleModel'
 import {
+  BALL_ONLY_ROWS,
   formatMatchTime,
   matchEmptyReason,
   matchLogLines,
@@ -35,12 +36,24 @@ function ScoreCell({ row, cell }: { row: MatchRow; cell: MatchCell }): React.JSX
   )
 }
 
-// 경기 탭(6d-1, spec-6d1 §6): 경기 단계·시계, 알라이언스별 "예상 점수" 표, 상대에게 준 점수, 사건 목록, 도움말. 경기 시계·점수는
+// 경기 탭(6d-1, spec-6d1 §6): 경기 단계·시계, 얼라이언스별 "예상 점수" 표, 상대에게 준 점수, 사건 목록, 도움말. 경기 시계·점수는
 // 약 10 Hz로 오므로 이 탭이 보일 때만 match 조각을 구독한다(툴바 배지는 평평한 선택자라 이 갱신에 다시 그리지 않는다).
 function MatchView(): React.JSX.Element {
   const { t } = useTranslation()
   const match = usePlayStore((state) => state.match)
   const settingsAlliance = usePlayStore((state) => state.settings.alliance)
+  // 이 조각의 실행(조각의 runId와 같은 실행)이 끝났는지, 경기 요소(공)를 끄고 실행했는지(평평한 선택자: 시계가 바뀔 때마다 다시
+  // 그리지 않는다)
+  const runEnded = usePlayStore(
+    (state) =>
+      state.run !== null && state.run.runId === state.match.runId && state.run.phase === 'finished'
+  )
+  const elementsOff = usePlayStore(
+    (state) =>
+      state.run !== null &&
+      state.run.runId === state.match.runId &&
+      state.run.field.gameElements === false
+  )
   const { clock, score } = match
   const rows = useMemo(() => (score ? matchRows(score) : []), [score])
   const lines = useMemo(
@@ -56,7 +69,7 @@ function MatchView(): React.JSX.Element {
   if (!clock || !score) {
     return (
       <div className="match-view" data-match-view="empty">
-        <p className="match-empty">{t(`match.empty.${matchEmptyReason(match)}`)}</p>
+        <p className="match-empty">{t(`match.empty.${matchEmptyReason(match, runEnded)}`)}</p>
         <p className="match-help">{t('match.help')}</p>
       </div>
     )
@@ -65,6 +78,8 @@ function MatchView(): React.JSX.Element {
   // 강조할 열: 그 실행의 로봇 얼라이언스(실행이 정한 값), 모르면 지금 설정
   const mine = match.request?.alliance ?? settingsAlliance
   const autonomous = match.flavor === 'Autonomous'
+  // 점수를 세는 실행인데 경기 요소(공)를 끄고 실행했다: 공이 필요한 행은 0이라고 알린다
+  const noBalls = elementsOff && match.request?.scoring === true
   const remaining = clock.periodRemaining
 
   return (
@@ -124,7 +139,8 @@ function MatchView(): React.JSX.Element {
               className={
                 [
                   row.key === 'total' && 'is-total',
-                  autonomous && TELEOP_ONLY_ROWS.includes(row.key) && 'is-teleop-only'
+                  autonomous && TELEOP_ONLY_ROWS.includes(row.key) && 'is-teleop-only',
+                  noBalls && BALL_ONLY_ROWS.includes(row.key) && 'is-no-balls'
                 ]
                   .filter(Boolean)
                   .join(' ') || undefined
@@ -155,6 +171,11 @@ function MatchView(): React.JSX.Element {
           points: penaltyGiven(score, mine)
         })}
       </p>
+      {noBalls && (
+        <p className="match-note" data-match="noBalls">
+          {t('match.noBalls')}
+        </p>
+      )}
       {autonomous && (
         <p className="match-note" data-match="autonomousNote">
           {t('match.autonomousNote')}

@@ -13,7 +13,7 @@ export function seasonHasScoring(season: SeasonId): boolean {
 }
 
 // PlayInitRequest.match: 로봇이 있는 세계 설명(hasWorld)이 없거나 시즌에 득점표가 없으면 키를 보내지 않는다(undefined, 예전
-// 요청과 같다). 있으면 알라이언스는 설정 그대로, scoring은 점수 켜기 설정과 득점표의 곱, stopTeleopAtEnd는 설정 그대로다.
+// 요청과 같다). 있으면 얼라이언스는 설정 그대로, scoring은 점수 켜기 설정과 득점표의 곱, stopTeleopAtEnd는 설정 그대로다.
 // 점수를 끄고 TeleOp 자동 정지만 켠 설정도 그대로 보낸다(관측기를 만들지 않는 호스트가 정한다).
 export function matchRequestFor(
   settings: Pick<RendererPlaySettings, 'alliance' | 'matchScore' | 'autoStopTeleop'>,

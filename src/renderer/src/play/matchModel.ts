@@ -62,7 +62,7 @@ function cellOf(key: MatchRowKey, score: MatchScore[Alliance]): MatchCell {
   }
 }
 
-// 알라이언스별 점수 표의 행(위에서 아래로). 항목마다 점수와 개수를 함께 둔다
+// 얼라이언스별 점수 표의 행(위에서 아래로). 항목마다 점수와 개수를 함께 둔다
 export function matchRows(score: MatchScore): MatchRow[] {
   return MATCH_ROW_KEYS.map((key) => ({
     key,
@@ -70,7 +70,7 @@ export function matchRows(score: MatchScore): MatchRow[] {
   }))
 }
 
-// 이 로봇의 알라이언스가 낸 페널티로 상대 알라이언스가 받은 점수("상대에게 준 점수", 내 합계에는 들어가지 않는다)
+// 이 로봇의 얼라이언스가 낸 페널티로 상대 얼라이언스가 받은 점수("상대에게 준 점수", 내 합계에는 들어가지 않는다)
 export function penaltyGiven(score: MatchScore, alliance: Alliance): number {
   return score[opponentOf(alliance)].foulPoints
 }
@@ -117,11 +117,30 @@ export function matchLogLines(
 // ---- 빈 상태 ----
 
 // 경기 데이터가 없을 때 이유: noRun 아직 실행하지 않음, unavailable 이 실행은 점수를 세지 않음(시즌에 득점표가 없거나 로봇이
-// 없음), off 점수·경기 시계를 껐음, waiting 켰지만 아직 첫 값이 오지 않음
-export type MatchEmptyReason = 'noRun' | 'unavailable' | 'off' | 'waiting'
+// 없음), off 점수·경기 시계를 껐음, waiting 켰지만 아직 첫 값이 오지 않음, noData 켰는데 실행이 첫 값을 보내기 전에 끝남
+// (컴파일 오류·INIT 취소·사이드카가 처음 틱 전에 멈춤)
+export type MatchEmptyReason = 'noRun' | 'unavailable' | 'off' | 'waiting' | 'noData'
 
-export function matchEmptyReason(match: Pick<MatchData, 'runId' | 'request'>): MatchEmptyReason {
+// runEnded: 이 조각의 실행이 끝났다(MatchView가 평평한 선택자로 구한다). 끝난 실행은 늦은 마지막 이벤트가 올 수 있어 조각을 지우지
+// 않으므로 "기다리는 중"을 계속 보이지 않게 이 값으로 가른다. 요청이 점수를 켰고 시계를 한 번도 받지 못한 경우에만 쓴다
+export function matchEmptyReason(
+  match: Pick<MatchData, 'runId' | 'request' | 'clock'>,
+  runEnded: boolean
+): MatchEmptyReason {
   if (match.runId === null) return 'noRun'
   if (match.request === null) return 'unavailable'
-  return match.request.scoring ? 'waiting' : 'off'
+  if (!match.request.scoring) return 'off'
+  return match.clock === null && runEnded ? 'noData' : 'waiting'
 }
+
+// ---- 경기 요소(공)를 끈 실행 ----
+
+// 경기 요소(공)를 끄고 실행하면 TIP(HIVE는 공으로 넘어간다)·CELL·FLOWER·Bottom NECTAR·GARDEN은 세지 않는다(LEAVE·PARK만 센다).
+// 표에서 흐리게 보일 행들
+export const BALL_ONLY_ROWS: readonly MatchRowKey[] = [
+  'tip',
+  'cell',
+  'flower',
+  'bottomNectar',
+  'garden'
+]

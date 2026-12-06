@@ -42,7 +42,7 @@ export function clockAt(
   return { phase, seconds, periodRemaining: remaining, finalMinute: false, ...patch }
 }
 
-// 알라이언스마다 덮어쓸 득점 내역(없는 칸은 0)
+// 얼라이언스마다 덮어쓸 득점 내역(없는 칸은 0)
 export function scoreOf(
   red: Partial<AllianceScore> = {},
   blue: Partial<AllianceScore> = {}
@@ -78,7 +78,7 @@ export const foulEvent = (patch: Partial<FoulEvent> = {}): FoulEvent => ({
   offender: 'red',
   credit: 'blue',
   points: 20,
-  params: { structure: '11', nectar: '3' },
+  params: { structure: '11', nectar: '3', color: 'red' },
   ...patch
 })
 

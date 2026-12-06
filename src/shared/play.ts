@@ -177,7 +177,7 @@ export const MAX_BATTERY_VOLTAGE = 14.5
 export const AUTONOMOUS_SECONDS = 30
 
 // 경기 관측기(6d-1) 설정. 렌더러의 개인 실행 설정에서 온다(프로젝트·세계 설명에 넣지 않는다). 없으면 점수를 세지 않는다.
-// alliance: 시뮬레이션하는 로봇의 알라이언스, scoring: 점수·경기 시계 켜기, stopTeleopAtEnd: TeleOp를 2:00(경기 끝)에 자동 정지
+// alliance: 시뮬레이션하는 로봇의 얼라이언스, scoring: 점수·경기 시계 켜기, stopTeleopAtEnd: TeleOp를 2:00(경기 끝)에 자동 정지
 export type PlayMatchOptions = {
   alliance: Alliance
   scoring: boolean

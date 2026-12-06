@@ -2922,7 +2922,7 @@ button.usage-header:hover {
   color: var(--color-text-muted);
 }
 
-/* 경기 탭(6d-1): 경기 단계·시계, 알라이언스별 예상 점수 표, 사건 목록. 빨강·파랑은 알라이언스 색 */
+/* 경기 탭(6d-1): 경기 단계·시계, 얼라이언스별 예상 점수 표, 사건 목록. 빨강·파랑은 얼라이언스 색 */
 .match-view {
   padding: 8px 12px 12px;
   font-size: 12px;
@@ -3003,7 +3003,7 @@ button.usage-header:hover {
 }
 
 .match-table thead th {
-  color: var(--color-text-muted);
+  color: var(--color-text);
   background: var(--color-panel-header);
   font-weight: 600;
 }
@@ -3028,9 +3028,21 @@ button.usage-header:hover {
   color: #8ab4ff;
 }
 
+/* 내 로봇 열 강조: 패널 색 위의 반투명 파랑이다. 불투명한 accent-muted(#2d4f8f)는 작은 보조 글자(개수 2.4:1, 빨강·파랑 머리글
+   3.6–3.8:1)의 대비가 모자랐다. 이 배경(#2d3951 상당) 위에서 아래 글자는 모두 5:1 이상이다(WCAG 상대 휘도, 앱은 어두운 테마뿐이라
+   색을 직접 쓴다). 보조 글자는 muted 색에 투명도를 곱하지 않고 본문 색에 투명도를 곱한다 */
 .match-alliance.is-mine,
 .match-cell.is-mine {
-  background: var(--color-accent-muted);
+  background: rgb(76 141 255 / 18%);
+}
+
+.match-alliance.is-mine {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+
+.match-cell.is-mine .match-count {
+  color: var(--color-text);
+  opacity: 0.8;
 }
 
 .match-mine {
@@ -3056,9 +3068,17 @@ button.usage-header:hover {
   font-weight: 700;
 }
 
-.match-table tr.is-teleop-only .match-points {
+/* 개수만 세는 행: Autonomous의 TELEOP 전용 행(is-teleop-only)과 경기 요소(공)를 끈 실행의 공 행(is-no-balls) */
+.match-table tr.is-teleop-only .match-points,
+.match-table tr.is-no-balls .match-points {
   color: var(--color-text-muted);
   font-weight: 400;
+}
+
+.match-table tr.is-teleop-only .match-cell.is-mine .match-points,
+.match-table tr.is-no-balls .match-cell.is-mine .match-points {
+  color: var(--color-text);
+  opacity: 0.75;
 }
 
 .match-given {
@@ -3123,6 +3143,16 @@ button.usage-header:hover {
   align-items: center;
   gap: 6px;
   margin: 4px 0 8px;
+}
+
+/* 다른 설정(점수·경기 시계)을 꺼서 지금은 적용되지 않는 칸: 흐리게 보이되 그대로 눌러지고 값은 남는다(6d-1 리뷰) */
+.preferences-check.is-inactive,
+.inspector-note .is-inactive {
+  opacity: 0.6;
+}
+
+.preferences-inactive-reason {
+  color: #e0b341;
 }
 
 /* 하이어라키 맨 위 Field 줄(시즌 필드, Unity 씬 머리 줄 자리). 긴 시즌 문자열은 말줄임표, title에 전체 */

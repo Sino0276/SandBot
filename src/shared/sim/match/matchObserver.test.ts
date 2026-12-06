@@ -311,7 +311,7 @@ describe('LEAVE(§3.3, autonomous만)', () => {
 })
 
 describe('PARK(§3.3)', () => {
-  it('외곽이 자기 알라이언스 LOADING ZONE과 일부라도 겹치면 5점: 겹침 / 닿기만 / 떨어짐', () => {
+  it('외곽이 자기 얼라이언스 LOADING ZONE과 일부라도 겹치면 5점: 겹침 / 닿기만 / 떨어짐', () => {
     const zone = BIOBUZZ.zones.find((z) => z.key === 'loadingZone' && z.alliance === 'red')!
     const edge = zone.rect[3] + HALF // 외곽 아래 변이 구역 위 변에 닿는 중심 y
     const live = (y: number, flavor: MatchFlavor = 'teleop'): number => {
@@ -402,7 +402,7 @@ describe('HIVE TIP(§3.3)', () => {
     { key: 'hiveBlue', angle: BIOBUZZ.hives[1].tippedAngle, tips: blue }
   ]
 
-  it('넘어간 횟수가 늘면 그 HIVE 색 알라이언스가 20점: 한 틱에 둘이면 둘, 파랑은 파랑', () => {
+  it('넘어간 횟수가 늘면 그 HIVE 색 얼라이언스가 20점: 한 틱에 둘이면 둘, 파랑은 파랑', () => {
     const obs = makeObserver('teleop')
     at(obs, 0, 0, { hives: hives(0, 0) })
     at(obs, 1, 0, { hives: hives(1, 0) })
@@ -517,7 +517,7 @@ describe('CELL 안 공(§3.3, TeleOp 점수)', () => {
     expect(obs.score().red).toMatchObject({ cellCount: 1, cellPoints: 2, total: 2 })
   })
 
-  it('점수는 그 HIVE 색 알라이언스 몫이다(파랑 HIVE의 CELL은 파랑)', () => {
+  it('점수는 그 HIVE 색 얼라이언스 몫이다(파랑 HIVE의 CELL은 파랑)', () => {
     const blueStart = BIOBUZZ.hives[1].startAngle
     const ball = inCell(1, blueStart, { ...rest, x: -rest.x }, 'nectarBlue')
     const obs = makeObserver('teleop')

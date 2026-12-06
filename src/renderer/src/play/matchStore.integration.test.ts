@@ -201,13 +201,17 @@ describe('I3: 진짜 세션의 match 이벤트 → playStore → 화면', () => 
     expect(items).toEqual(['foul', 'tip', 'final'])
   }, 60_000)
 
-  it('시계 글자는 마지막 이벤트의 시계다(정지 대기가 STOP 시각 뒤로 흘려도 화면이 같은 값을 보인다)', () => {
+  it('시계 글자는 마지막 이벤트의 시계다(정지 대기가 STOP 시각 뒤로 흘러도 시계는 STOP 틱에서 멈춘 값이다)', () => {
     const { run, events } = realRun(300)
     const state = feedAll(initial(), events)
-    const last = events.filter(isMatch).at(-1)!
+    const matches = events.filter(isMatch)
+    const last = matches.at(-1)!
     expect(last.final).toBe(true)
     expect(state.match.clock).toEqual(last.clock)
-    expect(last.clock.seconds).toBeGreaterThan(1.5)
+    // 6d-1 리뷰 수정(공유): 관측기 clock()은 STOP 틱에서 멈춘다. 정지 대기 중(judging)과 final의 시계가 같다
+    const firstJudging = matches.find((e) => e.judging === true)!
+    expect(last.clock.seconds).toBeGreaterThan(1)
+    expect(last.clock.seconds).toBe(firstJudging.clock.seconds)
     expect(view(state)).toContain(formatMatchTime(run.observer!.clock().seconds))
   }, 60_000)
 
@@ -272,6 +276,14 @@ describe('I3: 진짜 세션의 match 이벤트 → playStore → 화면', () => 
     const foulText = entryHeadline(matchBodies[0], t as never)
     expect(foulText).toContain('G410')
     expect(foulText).toContain('20')
+    // 진짜 관측기의 사건 params.color가 "빨강/파랑 NECTAR"로 번역된다(공 번호는 쓰지 않는다)
+    const foulEvent = events
+      .filter(isMatch)
+      .flatMap((e) => e.events)
+      .find((e) => e.kind === 'foul')!
+    const color = (foulEvent as { params: Record<string, string> }).params.color
+    expect(['red', 'blue']).toContain(color)
+    expect(foulText).toContain(color === 'red' ? '빨강 NECTAR' : '파랑 NECTAR')
     const tipText = entryHeadline(matchBodies[1], t as never)
     expect(tipText).toContain('20')
   }, 60_000)
@@ -288,7 +300,7 @@ describe('I3: 진짜 세션의 match 이벤트 → playStore → 화면', () => 
 })
 
 describe('I3: finished 뒤의 이벤트는 설계대로만 받는다', () => {
-  it('finished가 final보다 먼저 와도(순서가 바뀌어도) final을 받아 판정 중이 끝난다', () => {
+  it('finished가 final보다 먼저 와도(순서가 바뀌어도) 늦은 final을 받아 최종이 된다', () => {
     const { events } = realRun(300)
     const finishedIndex = events.findIndex((e) => e.type === 'finished')
     const lastMatchIndex = events.length - 1 - [...events].reverse().findIndex(isMatch)
@@ -300,7 +312,8 @@ describe('I3: finished 뒤의 이벤트는 설계대로만 받는다', () => {
     let state = feedAll(initial(), reordered.slice(0, reordered.indexOf(final)))
     expect(state.run!.phase).toBe('finished')
     expect(state.match.final).toBe(false)
-    expect(state.match.judging).toBe(true)
+    // 실행이 끝났으므로 마지막 이벤트가 늦어도 "판정 중"은 이미 끝났다(final이 영영 오지 않아도 고착하지 않는다)
+    expect(state.match.judging).toBe(false)
     state = feed(state, final)
     expect(state.match.final).toBe(true)
     expect(state.match.judging).toBe(false)
@@ -404,28 +417,37 @@ describe('I3: 관측기가 final 없이 끝나는 경로', () => {
     expect(state.match.final).toBe(false)
   }, 60_000)
 
-  // KNOWN DEFECT: finished를 받아도 경기 조각의 judging이 꺼지지 않는다.
-  // playStore.ts `case 'finished'`(879행 근처)는 data.match를 건드리지 않고, judging을 끄는 곳은 applyMatchEvent(match 이벤트)뿐이다.
-  // 관측기가 finish에서 던지거나(메인 session.matchGuard가 broken으로 표시하고 final을 보내지 않음) final 없이 세션이 끝나면,
-  // 끝난 실행의 경기 탭과 툴바 배지가 다음 INIT까지 "판정 중"으로 남는다. 기대: finished 뒤에는 judging이 false.
-  it.fails(
-    'KNOWN DEFECT: final 없이 finished가 오면 judging이 꺼져야 한다(지금은 true로 남는다)',
-    () => {
-      const { events } = realRun(300, throwingFinish)
-      const state = feedAll(initial(), events)
-      expect(state.run!.phase).toBe('finished')
-      expect(state.match.judging).toBe(false)
-    },
-    60_000
-  )
+  // 관측기가 finish에서 던지면(메인 session.matchGuard가 broken으로 표시하고 final을 보내지 않음) 또는 final 없이 세션이 끝나면
+  // finished(와 그 앞의 phase finished)가 "판정 중"을 끝낸다(playStore.endMatch). final·점수·사건은 그대로다
+  it('final 없이 finished가 오면 judging이 꺼진다(final 표시는 없다)', () => {
+    const { events } = realRun(300, throwingFinish)
+    const state = feedAll(initial(), events)
+    expect(state.run!.phase).toBe('finished')
+    expect(state.match.judging).toBe(false)
+    expect(state.match.final).toBe(false)
+    // 점수·시계·사건은 마지막으로 받은 값 그대로다
+    const last = events.filter(isMatch).at(-1)!
+    expect(state.match.score).toEqual(last.score)
+    expect(state.match.clock).toEqual(last.clock)
+  }, 60_000)
 
-  it.fails(
-    'KNOWN DEFECT: 같은 경로에서 툴바 배지가 끝난 실행에 "판정 중"을 계속 보인다',
-    () => {
-      const { events } = realRun(300, throwingFinish)
-      const state = feedAll(initial(), events)
-      expect(badge(state)).not.toContain('판정 중')
-    },
-    60_000
-  )
+  it('같은 경로에서 툴바 배지는 끝난 실행에 "판정 중"을 보이지 않고 경기 탭에도 판정 중 표시가 없다', () => {
+    const { events } = realRun(300, throwingFinish)
+    const state = feedAll(initial(), events)
+    expect(badge(state)).not.toContain(ko.match.judgingBadge)
+    expect(view(state)).not.toContain('match-judging')
+    // 최종 표시도 없다(final이 오지 않았다)
+    expect(view(state)).not.toContain('match-final-tag')
+  }, 60_000)
+
+  it('phase finished만으로도(finished 이벤트 전에) 판정 중이 끝난다', () => {
+    const { events } = realRun(300, throwingFinish)
+    const phaseIndex = events.findIndex((e) => e.type === 'phase' && e.phase === 'finished')
+    expect(phaseIndex).toBeGreaterThan(0)
+    const before = feedAll(initial(), events.slice(0, phaseIndex))
+    expect(before.match.judging).toBe(true)
+    const after = feed(before, events[phaseIndex])
+    expect(after.run!.phase).toBe('finished')
+    expect(after.match.judging).toBe(false)
+  }, 60_000)
 })

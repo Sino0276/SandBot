@@ -33,6 +33,8 @@ function SimulationPreferences(): React.JSX.Element {
   const { t } = useTranslation()
   const settings = usePlayStore((state) => state.settings)
   const updateSettings = usePlayStore((state) => state.updateSettings)
+  // TeleOp 자동 STOP은 점수·경기 시계를 끄면 적용되지 않는다(관측기가 없다)
+  const inactive = !settings.matchScore
   const choices = JITTER_CHOICES.includes(settings.jitter)
     ? JITTER_CHOICES
     : [...JITTER_CHOICES, settings.jitter].sort((a, b) => a - b)
@@ -186,16 +188,37 @@ function SimulationPreferences(): React.JSX.Element {
           {t('preferences.simulation.matchScore')}
         </label>
         <p className="inspector-note">{t('preferences.simulation.matchScoreHint')}</p>
-        <label className="preferences-check" title={t('preferences.simulation.autoStopTeleopHint')}>
+        {/* TeleOp 자동 STOP은 경기 관측기(점수·경기 시계)가 시각을 알려 주므로 점수·경기 시계를 끄면 적용되지 않는다. 칸은 그대로
+            눌러지고 값도 남지만 흐리게 보이고 이유를 덧붙인다(6d-1 리뷰) */}
+        <label
+          className={inactive ? 'preferences-check is-inactive' : 'preferences-check'}
+          title={t('preferences.simulation.autoStopTeleopHint')}
+        >
           <input
             type="checkbox"
             data-match-setting="autoStopTeleop"
             checked={settings.autoStopTeleop}
+            aria-describedby="preferences-auto-stop-teleop-note"
             onChange={(event) => updateSettings({ autoStopTeleop: event.target.checked })}
           />
           {t('preferences.simulation.autoStopTeleop')}
         </label>
-        <p className="inspector-note">{t('preferences.simulation.autoStopTeleopHint')}</p>
+        <p id="preferences-auto-stop-teleop-note" className="inspector-note">
+          <span className={inactive ? 'is-inactive' : undefined}>
+            {t('preferences.simulation.autoStopTeleopHint')}
+          </span>
+          {inactive && (
+            <>
+              {' '}
+              <span
+                className="preferences-inactive-reason"
+                data-match-setting="autoStopTeleopInactive"
+              >
+                {t('preferences.simulation.autoStopTeleopInactive')}
+              </span>
+            </>
+          )}
+        </p>
       </section>
     </section>
   )

@@ -347,7 +347,7 @@ function drive(
 }
 
 describe('실제 월드의 경기 관측', () => {
-  it('START 때의 시작 배치: GARDEN은 알라이언스마다 넷, 위로 향한 CELL은 NECTAR 셋씩(TeleOp이면 점수)', () => {
+  it('START 때의 시작 배치: GARDEN은 얼라이언스마다 넷, 위로 향한 CELL은 NECTAR 셋씩(TeleOp이면 점수)', () => {
     const spec = ballWorldSpec({
       elements: { groups: ['garden', 'flower', 'hiveCell'], preloads: [] }
     })

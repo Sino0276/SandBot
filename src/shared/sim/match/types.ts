@@ -25,28 +25,28 @@ export type MatchClock = {
   finalMinute: boolean
 }
 
-// 한 알라이언스의 득점 내역. 점수는 시즌 데이터 FieldScoring.points로 센 값이고 항목마다 개수를 함께 둔다.
+// 한 얼라이언스의 득점 내역. 점수는 시즌 데이터 FieldScoring.points로 센 값이고 항목마다 개수를 함께 둔다.
 export type AllianceScore = {
   leave: number
   park: number
-  // HIVE TIP: 그 HIVE 색 알라이언스 몫 [가정]
+  // HIVE TIP: 그 HIVE 색 얼라이언스 몫 [가정]
   tipsAuto: number
   tipsTeleop: number
   tipPoints: number
-  // 위로 향한 CELL에 남은 공(그 HIVE 색 알라이언스 몫 [가정])
+  // 위로 향한 CELL에 남은 공(그 HIVE 색 얼라이언스 몫 [가정])
   cellCount: number
   cellPoints: number
-  // 이 알라이언스가 가진 FLOWER 수와 그 안의 공 수(소유 = 가장 위 NECTAR의 색)
+  // 이 얼라이언스가 가진 FLOWER 수와 그 안의 공 수(소유 = 가장 위 NECTAR의 색)
   flowersOwned: number
   flowerCount: number
   flowerPoints: number
-  // 가장 아래 NECTAR가 이 알라이언스 색인 FLOWER 수
+  // 가장 아래 NECTAR가 이 얼라이언스 색인 FLOWER 수
   bottomNectar: number
   bottomNectarPoints: number
-  // 이 알라이언스 GARDEN 안의 공 수(GARDEN 색 몫, 누가 넣었든)
+  // 이 얼라이언스 GARDEN 안의 공 수(GARDEN 색 몫, 누가 넣었든)
   gardenCount: number
   gardenPoints: number
-  // 상대가 낸 페널티로 이 알라이언스가 받은 점수
+  // 상대가 낸 페널티로 이 얼라이언스가 받은 점수
   foulPoints: number
   total: number
 }
@@ -87,7 +87,7 @@ export type MatchRule = 'G407' | 'G410'
 // 관측기가 내는 사건(append-only, 순서대로). 렌더러가 규칙·params로 문구를 만든다(번역은 렌더러)
 export type MatchEvent =
   | { kind: 'phase'; tNanos: number; phase: MatchPhase }
-  // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 알라이언스 [가정]), points는 그때 구간의 TIP 점수
+  // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 얼라이언스 [가정]), points는 그때 구간의 TIP 점수
   | {
       kind: 'tip'
       tNanos: number
@@ -96,7 +96,7 @@ export type MatchEvent =
       phase: MatchPhase
       points: number
     }
-  // 점수가 붙는 페널티(6d-1은 G410만): offender가 낸 것이고 credit은 상대(점수를 받는 알라이언스)
+  // 점수가 붙는 페널티(6d-1은 G410만): offender가 낸 것이고 credit은 상대(점수를 받는 얼라이언스)
   | {
       kind: 'foul'
       tNanos: number

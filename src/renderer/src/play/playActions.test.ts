@@ -2551,7 +2551,7 @@ describe('INIT의 경기 관측기(6d-1)', () => {
     expect(vi.mocked(seasonHasScoring)).toHaveBeenCalledWith('biobuzz')
   })
 
-  it('개인 설정(알라이언스·점수·자동 정지)을 그대로 싣고, 그 실행의 조각이 같은 값을 기억한다', async () => {
+  it('개인 설정(얼라이언스·점수·자동 정지)을 그대로 싣고, 그 실행의 조각이 같은 값을 기억한다', async () => {
     scoringSeason()
     usePlayStore
       .getState()

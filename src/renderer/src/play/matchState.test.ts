@@ -16,6 +16,7 @@ import {
   EMPTY_MATCH,
   MATCH_EVENT_LIMIT,
   applyMatchEvent,
+  endMatchJudging,
   initialMatch,
   isMatchClock,
   isMatchScore,
@@ -84,7 +85,7 @@ describe('모양 확인', () => {
     expect(isMatchClock([])).toBe(false)
   })
 
-  it('점수: 두 알라이언스의 모든 칸이 유한한 수여야 한다', () => {
+  it('점수: 두 얼라이언스의 모든 칸이 유한한 수여야 한다', () => {
     expect(isMatchScore(scoreOf())).toBe(true)
     const broken = scoreOf()
     expect(isMatchScore({ red: broken.red })).toBe(false)
@@ -119,7 +120,7 @@ describe('matchEventBody', () => {
       credit: 'blue',
       points: 20,
       structure: { kind: 'structure', index: 11 },
-      nectar: '3',
+      nectarColor: 'red',
       season: 'biobuzz'
     })
     expect(matchEventBody(ruleEvent(), context)).toEqual({
@@ -159,10 +160,22 @@ describe('matchEventBody', () => {
     ).toEqual({ kind: 'raw', text: '11' })
   })
 
-  it('빠진 params는 빈 글자이고 로봇의 알라이언스를 모르면 final도 null을 담는다', () => {
+  it('G410의 NECTAR 색은 params.color(빨강·파랑)만 받고 빠졌거나 모르는 값이면 null이다', () => {
+    const colorOf = (params: Record<string, string>): unknown =>
+      (matchEventBody(foulEvent({ params }), context) as { nectarColor: unknown }).nectarColor
+    expect(colorOf({ structure: '11', nectar: '3', color: 'red' })).toBe('red')
+    expect(colorOf({ structure: '11', nectar: '3', color: 'blue' })).toBe('blue')
+    // 색이 없는 예전 스트림·모르는 값은 색 없이(공 번호는 쓰지 않는다)
+    expect(colorOf({ structure: '11', nectar: '3' })).toBeNull()
+    expect(colorOf({ structure: '11', nectar: '3', color: 'green' })).toBeNull()
+    expect(colorOf({ structure: '11', color: 'RED' })).toBeNull()
+    expect(colorOf({ structure: '11', color: '' })).toBeNull()
+  })
+
+  it('빠진 params는 빈 글자이고 로봇의 얼라이언스를 모르면 final도 null을 담는다', () => {
     expect(
       matchEventBody(foulEvent({ params: {} }), { alliance: null, season: 'biobuzz' })
-    ).toMatchObject({ nectar: '' })
+    ).toMatchObject({ nectarColor: null })
     expect(matchEventBody(ruleEvent({ params: {} }), context)).toMatchObject({ count: '' })
     expect(matchEventBody(finalEvent(), { alliance: null, season: 'none' })).toMatchObject({
       alliance: null
@@ -310,6 +323,39 @@ describe('applyMatchEvent', () => {
   })
 })
 
+describe('endMatchJudging', () => {
+  it('이 실행의 판정 중 조각은 judging만 끈다(점수·시계·사건·final은 그대로)', () => {
+    const waiting = applyMatchEvent(
+      started(),
+      RUN,
+      matchPlayEvent('r1', {
+        clock: clockAt('ended', 120),
+        score: scoreOf({ total: 7 }),
+        events: [tipEvent()],
+        judging: true
+      })
+    )!.match
+    expect(waiting.judging).toBe(true)
+    const ended = endMatchJudging(waiting, 'r1')
+    expect(ended).not.toBe(waiting)
+    expect(ended.judging).toBe(false)
+    expect(ended.final).toBe(false)
+    expect(ended.clock).toBe(waiting.clock)
+    expect(ended.score).toBe(waiting.score)
+    expect(ended.events).toBe(waiting.events)
+    // 앞 조각은 바뀌지 않는다(불변)
+    expect(waiting.judging).toBe(true)
+  })
+
+  it('판정 중이 아니거나 다른 실행의 조각이면 같은 객체를 돌려준다(스토어가 다시 그리지 않는다)', () => {
+    const idle = started()
+    expect(endMatchJudging(idle, 'r1')).toBe(idle)
+    expect(endMatchJudging(EMPTY_MATCH, 'r1')).toBe(EMPTY_MATCH)
+    const other = { ...started({ runId: 'old' }), judging: true }
+    expect(endMatchJudging(other, 'r1')).toBe(other)
+  })
+})
+
 describe('matchBadgeKey', () => {
   it('경기 데이터가 없거나 START 전이면 빈 글자', () => {
     expect(matchBadgeKey(EMPTY_MATCH)).toBe('')
@@ -360,6 +406,19 @@ function applyAll(state: PlayData, ...events: Parameters<typeof applyPlayEvent>[
     state
   )
 }
+
+// 끝(finished) 이벤트(렌더러가 만든 것과 같은 모양)
+const finishedEvent = (
+  reason: 'returned' | 'crashed' = 'returned',
+  tNanos = 130_000_000_000
+): Extract<Parameters<typeof applyPlayEvent>[1], { type: 'finished' }> => ({
+  type: 'finished',
+  runId: 'r1',
+  reason,
+  tNanos,
+  detail: '',
+  preselectTeleOp: ''
+})
 
 describe('playStore match 이벤트', () => {
   it('다른 실행(runId)·실행이 없을 때의 이벤트는 버린다', () => {
@@ -416,6 +475,49 @@ describe('playStore match 이벤트', () => {
     // 실행이 끝난 뒤에도 남는다: 같은 실행의 다른 이벤트는 조각을 지우지 않는다
     const after = applyAll(state, { type: 'phase', runId: 'r1', phase: 'finished' })
     expect(after.match).toBe(state.match)
+  })
+
+  it('final 없이 끝나면(phase finished·finished) 판정 중이 꺼지고 나머지 조각은 남는다', () => {
+    const judgingMatch = applyAll(
+      playData(),
+      matchPlayEvent('r1', {
+        clock: clockAt('ended', 120),
+        score: scoreOf({ total: 9 }),
+        judging: true
+      })
+    )
+    expect(judgingMatch.match.judging).toBe(true)
+    // phase finished 이벤트가 먼저 끝낸다
+    const byPhase = applyAll(judgingMatch, { type: 'phase', runId: 'r1', phase: 'finished' })
+    expect(byPhase.match.judging).toBe(false)
+    expect(byPhase.match.final).toBe(false)
+    expect(byPhase.match.score).toBe(judgingMatch.match.score)
+    expect(byPhase.match.clock).toBe(judgingMatch.match.clock)
+    // phase finished 없이 finished 이벤트만 와도(렌더러가 만든 finished 포함) 끝낸다
+    const byFinished = applyAll(judgingMatch, finishedEvent('crashed'))
+    expect(byFinished.match.judging).toBe(false)
+    expect(byFinished.match.final).toBe(false)
+    // 두 이벤트가 이어 와도 두 번째는 같은 조각을 그대로 둔다
+    const both = applyAll(byPhase, finishedEvent('crashed'))
+    expect(both.match).toBe(byPhase.match)
+    // 끝난 뒤에 늦은 final이 와도 받는다
+    const late = applyAll(
+      both,
+      matchPlayEvent('r1', { clock: clockAt('ended', 123), final: true, events: [finalEvent()] })
+    )
+    expect(late.match.final).toBe(true)
+    expect(late.match.judging).toBe(false)
+  })
+
+  it('판정 중이 아닌 조각이나 다른 실행의 조각은 phase finished·finished가 건드리지 않는다', () => {
+    const finish = finishedEvent('returned', 5)
+    const idle = playData()
+    expect(
+      applyPlayEvent(idle, { type: 'phase', runId: 'r1', phase: 'finished' })
+    ).not.toHaveProperty('match')
+    expect(applyPlayEvent(idle, finish)).not.toHaveProperty('match')
+    const other = playData({ match: { ...started({ runId: 'old' }), judging: true } })
+    expect(applyPlayEvent(other, finish)).not.toHaveProperty('match')
   })
 
   it('프로젝트 열기로 떼어 놓은 실행(detached)의 이벤트는 받지 않는다', () => {

@@ -107,16 +107,19 @@ describe('점수가 붙는 위반(foul, G410)', () => {
     expect(consoleLevel(entry)).toBe('warning')
   })
 
-  it('규칙·NECTAR 번호·FLOWER 이름·페널티·받는 알라이언스·점수를 보인다', () => {
+  it('규칙·NECTAR 색·FLOWER 이름·페널티·받는 얼라이언스·점수를 보인다', () => {
     const korean = entryHeadline(entry, t)
     expect(korean).toContain('G410 (예상)')
-    expect(korean).toContain('NECTAR 3')
+    expect(korean).toContain('빨강 NECTAR이(가)')
+    // 공 번호는 화면에 없다
+    expect(korean).not.toContain('NECTAR 3')
     expect(korean).toContain('FLOWER의 득점 부피')
     expect(korean).toContain('MAJOR FOUL')
     expect(korean).toContain('파랑 얼라이언스에 +20점')
     const english = entryHeadline(entry, tEn)
     expect(english).toContain('G410 (estimate)')
-    expect(english).toContain('NECTAR 3')
+    expect(english).toContain('Red NECTAR entered')
+    expect(english).not.toContain('NECTAR 3')
     expect(english).toContain('scoring volume of')
     expect(english).toContain('MAJOR FOUL')
     expect(english).toContain('Blue alliance +20')
@@ -136,11 +139,43 @@ describe('점수가 붙는 위반(foul, G410)', () => {
 
   it('시즌이 모르는 구조물 번호·글자는 원래 글자를 보인다(이름을 찾다 멈추지 않는다)', () => {
     const raw = entryOf(
-      matchEventBody(foulEvent({ params: { structure: 'zone-7', nectar: '9' } }), context)
+      matchEventBody(
+        foulEvent({ params: { structure: 'zone-7', nectar: '9', color: 'blue' } }),
+        context
+      )
     )
     expect(entryHeadline(raw, t)).toContain('zone-7의 득점 부피')
     const missing = entryOf(matchEventBody(foulEvent({ params: {} }), context))
-    expect(entryHeadline(missing, t)).toContain('NECTAR 이(가)')
+    expect(entryHeadline(missing, t)).toContain('NECTAR이(가)')
+  })
+
+  it('NECTAR 색(params.color)에 따라 "빨강 NECTAR"·"파랑 NECTAR"로 어느 NECTAR인지 말한다', () => {
+    const blue = entryOf(
+      matchEventBody(
+        foulEvent({ params: { structure: '11', nectar: '3', color: 'blue' } }),
+        context
+      )
+    )
+    expect(entryHeadline(blue, t)).toContain('파랑 NECTAR이(가)')
+    expect(entryHeadline(blue, tEn)).toContain('Blue NECTAR entered')
+    expect(entryHeadline(blue, t)).not.toContain('빨강 NECTAR')
+  })
+
+  it('색이 빠졌거나 모르는 값이면 색 없이 "NECTAR"로 쓴다(공 번호는 쓰지 않는다)', () => {
+    const variants: Record<string, string>[] = [
+      { structure: '11', nectar: '3' },
+      { structure: '11', nectar: '3', color: 'green' },
+      { structure: '11', nectar: '3', color: '' }
+    ]
+    for (const params of variants) {
+      const entry = entryOf(matchEventBody(foulEvent({ params }), context))
+      const korean = entryHeadline(entry, t)
+      expect(korean).toContain('G410 (예상): NECTAR이(가) 경기')
+      expect(korean).not.toContain('빨강 NECTAR')
+      expect(korean).not.toContain('파랑 NECTAR')
+      expect(korean).not.toContain('NECTAR 3')
+      expect(entryHeadline(entry, tEn)).toContain('G410 (estimate): NECTAR entered')
+    }
   })
 
   it('G410이 아닌 규칙은 일반 문구를 쓴다', () => {
@@ -151,7 +186,7 @@ describe('점수가 붙는 위반(foul, G410)', () => {
       credit: 'blue',
       points: 5,
       structure: { kind: 'raw', text: '' },
-      nectar: '',
+      nectarColor: null,
       season: 'biobuzz'
     })
     expect(entryHeadline(other, t)).toBe('G407 (예상): MINOR FOUL, 파랑 얼라이언스에 +5점')
@@ -192,24 +227,43 @@ describe('경기 끝(final)', () => {
     )
   })
 
-  it('로봇의 알라이언스를 모르면 "내 로봇" 없이 보인다', () => {
+  it('로봇의 얼라이언스를 모르면 "내 로봇" 없이 보인다', () => {
     const plain = entryOf(matchEventBody(finalEvent(SCORE), { alliance: null, season: 'none' }))
     expect(entryHeadline(plain, t)).toBe('경기 끝 — 예상 점수: 빨강 59 · 파랑 31')
     expect(entryHeadline(plain, tEn)).not.toContain('my robot')
   })
 
-  it('고른 항목 아래에 알라이언스별 득점 내역 두 줄과 예상 안내가 있다', () => {
+  it('고른 항목 아래에 얼라이언스별 득점 내역 두 줄과 예상 안내가 있다', () => {
     const lines = entryDetailLines(entry, t)
     expect(lines).toHaveLength(4)
     expect(lines[1]).toBe(allianceScoreLine('red', SCORE, t))
     expect(lines[1]).toContain('빨강 59점')
-    expect(lines[1]).toContain('LEAVE 3')
+    expect(lines[1]).toContain('LEAVE 3점')
+    expect(lines[1]).toContain('PARK 5점')
     expect(lines[1]).toContain('HIVE TIP 2회 25점')
     expect(lines[1]).toContain('FLOWER 소유 1·공 4 8점')
     expect(lines[1]).toContain('받은 페널티 5점')
     expect(lines[2]).toContain('파랑 31점')
     expect(lines[3]).toBe(ko.console.match.estimateHint)
     expect(entryDetailLines(entry, tEn)[3]).toBe(en.console.match.estimateHint)
+  })
+
+  it('영어 득점 내역도 점수마다 "pts"를 붙이고(합계 포함) 개수와 구별된다', () => {
+    const red = allianceScoreLine('red', SCORE, tEn)
+    expect(red).toContain('Red 59 pts:')
+    expect(red).toContain('LEAVE 3 pts')
+    expect(red).toContain('PARK 5 pts')
+    expect(red).toContain('HIVE TIP 2× 25 pts')
+    expect(red).toContain('CELL 2 balls 6 pts')
+    expect(red).toContain('FLOWER owned 1, balls 4, 8 pts')
+    expect(red).toContain('Bottom NECTAR 1 balls 4 pts')
+    expect(red).toContain('GARDEN 3 balls 3 pts')
+    expect(red).toContain('penalties received 5 pts')
+    // 점수 아홉 칸(합계·LEAVE·PARK·TIP·CELL·FLOWER·Bottom NECTAR·GARDEN·받은 페널티) 모두 단위가 붙는다
+    expect(red.match(/ pts/g)).toHaveLength(9)
+    // 한국어도 같은 아홉 칸에 '점'이 붙는다
+    expect(allianceScoreLine('red', SCORE, t).match(/점/g)).toHaveLength(9)
+    expect(allianceScoreLine('blue', SCORE, tEn)).toContain('Blue 31 pts:')
   })
 
   it('검색 글자에 득점 내역이 든다', () => {

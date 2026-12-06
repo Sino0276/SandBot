@@ -696,19 +696,21 @@ const ko = {
       gameElements: '경기 요소(공)',
       gameElementsHint:
         'POLLEN·NECTAR 공을 시뮬레이션합니다(시즌 시작 배치와 로봇 프리로드). 끄면 공 없이 실행합니다. 시즌에 경기 요소가 없으면 쓰지 않습니다. Field 인스펙터의 같은 칸과 같은 값입니다.',
-      // 6d-1: 경기 관측기(점수·경기 시계·규칙 알림). Field 인스펙터 '경기' 구역의 알라이언스 칸과 같은 값
+      // 6d-1: 경기 관측기(점수·경기 시계·규칙 알림). Field 인스펙터 '경기' 구역의 얼라이언스 칸과 같은 값
       match: '경기',
       alliance: '로봇의 얼라이언스',
       allianceRed: '빨강',
       allianceBlue: '파랑',
       allianceHint:
-        '시뮬레이션하는 로봇의 알라이언스입니다. 경기 탭의 예상 점수에서 이 열을 강조하고, LEAVE·PARK(자기 쪽 LOADING ZONE)와 규칙 위반(G410)의 책임을 이 알라이언스로 셉니다. 개인 실행 설정이라 프로젝트에 저장되지 않습니다. Field 인스펙터의 같은 칸과 같은 값입니다.',
+        '시뮬레이션하는 로봇의 얼라이언스입니다. 경기 탭의 예상 점수에서 이 열을 강조하고, LEAVE·PARK(자기 쪽 LOADING ZONE)와 규칙 위반(G410)의 책임을 이 얼라이언스로 셉니다. 개인 실행 설정이라 프로젝트에 저장되지 않습니다. Field 인스펙터의 같은 칸과 같은 값입니다.',
       matchScore: '점수·경기 시계 (예상)',
       matchScoreHint:
-        '경기 단계(AUTO·전환·TELEOP·종료)와 예상 점수·규칙 알림을 셉니다. 끄면 경기 탭이 비고 시뮬레이터는 점수 없이 돕니다(공 물리는 그대로). 득점표가 있는 시즌(BIOBUZZ)에서만 쓰고, 공식 판정은 사람이 합니다.',
+        '경기 단계(AUTO·전환·TELEOP·종료)와 예상 점수·규칙 알림을 셉니다. 끄면 경기 탭이 비고 시뮬레이터는 점수 없이 돕니다(공 물리는 그대로). 득점표가 있는 시즌(BIOBUZZ)에서만 쓰고, 공식 판정은 사람이 합니다. 이 칸을 끄면 아래 TeleOp 자동 STOP도 함께 꺼집니다(경기 시계가 그 시각을 알려 주기 때문입니다).',
       autoStopTeleop: 'TeleOp는 경기 끝(2:00)에 자동으로 STOP',
       autoStopTeleopHint:
-        '켜면 TeleOp OpMode를 START 뒤 2:00에 STOP합니다(경기 시간 제한). 끄면(기본) 직접 STOP할 때까지 돕니다. 득점표가 있는 시즌의 실행에만 적용됩니다.',
+        '켜면 TeleOp OpMode를 START 뒤 2:00에 STOP합니다(경기 시간 제한). 끄면(기본) 직접 STOP할 때까지 돕니다. 점수·경기 시계를 켜고 득점표가 있는 시즌(BIOBUZZ)에서 실행할 때만 적용되고, 점수·경기 시계를 끄면 이 칸을 켜 두어도 자동 STOP은 일어나지 않습니다.',
+      autoStopTeleopInactive:
+        '지금은 점수·경기 시계가 꺼져 있어 적용되지 않습니다(설정값은 남아 있고, 위 칸을 켜면 다시 적용됩니다).',
       nextRun: '바꾼 값은 다음 INIT부터 씁니다. 실행 속도는 툴바에서 바꿉니다.'
     }
   },
@@ -898,7 +900,7 @@ const ko = {
     match: {
       tip: '{{hive}} 넘어감 ({{phase}}): {{alliance}} 얼라이언스 +{{points}}점 (예상)',
       foul: {
-        G410: 'G410 (예상): NECTAR {{nectar}}이(가) 경기 마지막 1분 전에 {{structure}}의 득점 부피로 들어갔습니다 → {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점',
+        G410: 'G410 (예상): {{nectar}}이(가) 경기 마지막 1분 전에 {{structure}}의 득점 부피로 들어갔습니다 → {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점',
         other: '{{rule}} (예상): {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점'
       },
       rule: {
@@ -908,7 +910,7 @@ const ko = {
       final: '경기 끝 — 예상 점수: 빨강 {{red}} · 파랑 {{blue}} (내 로봇: {{alliance}})',
       finalPlain: '경기 끝 — 예상 점수: 빨강 {{red}} · 파랑 {{blue}}',
       finalLine:
-        '{{alliance}} {{total}}점: LEAVE {{leave}} · PARK {{park}} · HIVE TIP {{tips}}회 {{tipPoints}}점 · CELL {{cellCount}}개 {{cellPoints}}점 · FLOWER 소유 {{flowersOwned}}·공 {{flowerCount}} {{flowerPoints}}점 · Bottom NECTAR {{bottomNectar}}개 {{bottomNectarPoints}}점 · GARDEN {{gardenCount}}개 {{gardenPoints}}점 · 받은 페널티 {{foulPoints}}점',
+        '{{alliance}} {{total}}점: LEAVE {{leave}}점 · PARK {{park}}점 · HIVE TIP {{tips}}회 {{tipPoints}}점 · CELL {{cellCount}}개 {{cellPoints}}점 · FLOWER 소유 {{flowersOwned}}·공 {{flowerCount}} {{flowerPoints}}점 · Bottom NECTAR {{bottomNectar}}개 {{bottomNectarPoints}}점 · GARDEN {{gardenCount}}개 {{gardenPoints}}점 · 받은 페널티 {{foulPoints}}점',
       estimateHint:
         '예상 점수입니다. 공식 판정은 사람이 합니다(CM 10.5). 자세한 내용은 아래 패널의 경기 탭을 보세요.'
     },
@@ -1374,32 +1376,36 @@ const ko = {
       leave:
         'AUTO가 끝났을 때, START에 닿아 있던 둘레 벽에서 로봇이 떨어져 있으면 점수(Autonomous OpMode에서만).',
       park: '경기 구간이 끝났을 때 로봇이 자기 쪽 LOADING ZONE에 (일부라도) 겹쳐 있으면 점수.',
-      tip: 'HIVE가 넘어갈 때마다 그 HIVE 색 알라이언스 몫(가정: 공식 문장이 어느 쪽인지 분명하지 않습니다).',
-      cell: 'TELEOP: 위로 향한 CELL 안의 공마다, 그 HIVE 색 알라이언스 몫(가정). 개수는 지금 상태로 셉니다.',
+      tip: 'HIVE가 넘어갈 때마다 그 HIVE 색 얼라이언스 몫(가정: 공식 문장이 어느 쪽인지 분명하지 않습니다).',
+      cell: 'TELEOP: 위로 향한 CELL 안의 공마다, 그 HIVE 색 얼라이언스 몫(가정). 개수는 지금 상태로 셉니다.',
       flower:
-        'TELEOP: 가장 위 NECTAR의 색 알라이언스가 소유한 FLOWER의 득점 부피 안 공(POLLEN·NECTAR)마다 득점. 부피 치수는 가정입니다.',
+        'TELEOP: 가장 위 NECTAR의 색 얼라이언스가 소유한 FLOWER의 득점 부피 안 공(POLLEN·NECTAR)마다 득점. 부피 치수는 가정입니다.',
       bottomNectar:
-        'TELEOP: FLOWER마다 득점 부피 안에서 가장 아래 NECTAR의 색 알라이언스에 보너스(가정: 전체에서 가장 아래).',
-      garden: 'TELEOP: GARDEN 안의 공마다 그 GARDEN 색 알라이언스 몫(누가 넣었든).',
-      foul: '상대 알라이언스의 위반으로 받은 점수. 이 로봇이 낸 위반은 상대 칸에 들어갑니다.',
+        'TELEOP: FLOWER마다 득점 부피 안에서 가장 아래 NECTAR의 색 얼라이언스에 보너스(가정: 전체에서 가장 아래).',
+      garden: 'TELEOP: GARDEN 안의 공마다 그 GARDEN 색 얼라이언스 몫(누가 넣었든).',
+      foul: '상대 얼라이언스의 위반으로 받은 점수. 이 로봇이 낸 위반은 상대 칸에 들어갑니다.',
       total: '위 항목의 점수 합(받은 페널티 포함).'
     },
     count: '×{{count}}',
     flowerCount: '소유 {{owned}} · 공 {{count}}',
-    given: '이 로봇이 낸 위반으로 {{alliance}} 알라이언스가 받은 점수: {{points}}점',
+    given: '이 로봇이 낸 위반으로 {{alliance}} 얼라이언스가 받은 점수: {{points}}점',
     givenHint:
-      '이 로봇의 알라이언스가 낸 위반(G410 등)의 점수는 상대 알라이언스의 "받은 페널티"로 들어가고 내 합계에는 들어가지 않습니다.',
+      '이 로봇의 얼라이언스가 낸 위반(G410 등)의 점수는 상대 얼라이언스의 "받은 페널티"로 들어가고 내 합계에는 들어가지 않습니다.',
     autonomousNote:
       'Autonomous OpMode 실행입니다. Table 10-2에서 CELL·FLOWER·Bottom NECTAR·GARDEN은 TELEOP 열에만 점수가 있어 개수만 보이고 0점입니다.',
+    noBalls:
+      '경기 요소(공)를 끄고 실행해 TIP·CELL·FLOWER·Bottom NECTAR·GARDEN은 세지 않습니다(LEAVE·PARK만 셉니다). 환경 설정 › 시뮬레이션이나 Field 인스펙터에서 켜세요(다음 INIT부터).',
     events: '사건',
     noEvents: '아직 사건이 없습니다.',
-    help: '예상 점수입니다. 공식 판정은 사람이 합니다(CM 10.5). 해석이 갈리는 규칙(TIP·CELL의 득점 알라이언스, FLOWER 득점 부피, "멈춤"의 기준 등)은 가정이고 docs/assumptions.md에 모아 두었습니다.',
+    help: '예상 점수입니다. 공식 판정은 사람이 합니다(CM 10.5). 해석이 갈리는 규칙(TIP·CELL의 득점 얼라이언스, FLOWER 득점 부피, "멈춤"의 기준 등)은 가정이고 docs/assumptions.md에 모아 두었습니다.',
     empty: {
       noRun: 'OpMode를 실행하면 경기 단계와 예상 점수가 여기에 보입니다.',
       unavailable:
         '이 실행은 점수를 세지 않았습니다(필드 시즌에 득점표가 없거나 하드웨어가 있는 로봇이 없음). BIOBUZZ 시즌에서 로봇을 둔 프로젝트를 실행하면 보입니다.',
       off: '점수·경기 시계를 끄고 실행했습니다. 환경 설정 › 시뮬레이션 › 경기에서 켜세요(다음 INIT부터).',
-      waiting: '첫 경기 값을 기다리는 중입니다(START하면 경기 시계가 흐릅니다).'
+      waiting: '첫 경기 값을 기다리는 중입니다(START하면 경기 시계가 흐릅니다).',
+      noData:
+        '이 실행은 경기 값을 보내기 전에 끝났습니다(컴파일 오류이거나 INIT 도중에 멈췄을 수 있습니다). Console을 확인하세요.'
     }
   },
   hardware: {
@@ -2540,7 +2546,7 @@ const ko = {
         alliance: '로봇 얼라이언스',
         allianceRed: '빨강',
         allianceBlue: '파랑',
-        hint: '시뮬레이션하는 로봇의 알라이언스입니다. 경기 탭의 예상 점수에서 이 열을 강조하고, LEAVE·PARK(자기 쪽 LOADING ZONE)와 규칙 위반(G410)의 책임을 이 알라이언스로 셉니다. 개인 실행 설정이라 프로젝트에 저장되지 않고 다음 INIT부터 적용됩니다. 환경 설정 › 시뮬레이션의 같은 칸과 같은 값입니다.'
+        hint: '시뮬레이션하는 로봇의 얼라이언스입니다. 경기 탭의 예상 점수에서 이 열을 강조하고, LEAVE·PARK(자기 쪽 LOADING ZONE)와 규칙 위반(G410)의 책임을 이 얼라이언스로 셉니다. 개인 실행 설정이라 프로젝트에 저장되지 않고 다음 INIT부터 적용됩니다. 환경 설정 › 시뮬레이션의 같은 칸과 같은 값입니다.'
       },
       // AprilTag 묶음 원점(4d, seasons/tagPoses.ts clusterFieldPoses, BIOBUZZ만): SDK 라이브러리에 넣을 값
       clusters: {

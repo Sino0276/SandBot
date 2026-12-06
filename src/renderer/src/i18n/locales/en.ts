@@ -691,10 +691,12 @@ const en: Messages = {
         'The alliance of the simulated robot. The Match tab highlights this column of the estimated score, and LEAVE, PARK (its own LOADING ZONE) and rule violations (G410) are charged to this alliance. A personal run setting: it is not saved in the project. Same value as in the Field inspector.',
       matchScore: 'Score and match clock (estimate)',
       matchScoreHint:
-        'Counts the match phase (AUTO, transition, TELEOP, ended), an estimated score and rule notices. Off leaves the Match tab empty and runs the simulator without scoring (ball physics is unchanged). Used only in seasons with a scoring table (BIOBUZZ); official judging is done by people.',
+        'Counts the match phase (AUTO, transition, TELEOP, ended), an estimated score and rule notices. Off leaves the Match tab empty and runs the simulator without scoring (ball physics is unchanged). Used only in seasons with a scoring table (BIOBUZZ); official judging is done by people. Turning this off also turns off the automatic TeleOp stop below (the match clock is what tells it the time).',
       autoStopTeleop: 'Stop TeleOp automatically at the match end (2:00)',
       autoStopTeleopHint:
-        'On, a TeleOp OpMode is stopped 2:00 after START (the match time limit). Off (default), it runs until you stop it. Applies only to runs in seasons with a scoring table.',
+        'On, a TeleOp OpMode is stopped 2:00 after START (the match time limit). Off (default), it runs until you stop it. Applies only to runs with score and match clock on in a season with a scoring table (BIOBUZZ); with score and match clock off nothing stops automatically, even if this box is checked.',
+      autoStopTeleopInactive:
+        'Score and match clock are off right now, so this does not apply (the setting is kept and applies again when you turn the box above back on).',
       nextRun: 'Changes apply from the next INIT. The run speed is set in the toolbar.'
     }
   },
@@ -884,7 +886,7 @@ const en: Messages = {
     match: {
       tip: '{{hive}} tipped ({{phase}}): {{alliance}} alliance +{{points}} (estimate)',
       foul: {
-        G410: 'G410 (estimate): NECTAR {{nectar}} entered the scoring volume of {{structure}} before the last minute of the match → {{penalty}}, {{credit}} alliance +{{points}}',
+        G410: 'G410 (estimate): {{nectar}} entered the scoring volume of {{structure}} before the last minute of the match → {{penalty}}, {{credit}} alliance +{{points}}',
         other: '{{rule}} (estimate): {{penalty}}, {{credit}} alliance +{{points}}'
       },
       rule: {
@@ -894,7 +896,7 @@ const en: Messages = {
       final: 'Match over — estimated score: Red {{red}} · Blue {{blue}} (my robot: {{alliance}})',
       finalPlain: 'Match over — estimated score: Red {{red}} · Blue {{blue}}',
       finalLine:
-        '{{alliance}} {{total}}: LEAVE {{leave}} · PARK {{park}} · HIVE TIP {{tips}}× {{tipPoints}} · CELL {{cellCount}} balls {{cellPoints}} · FLOWER owned {{flowersOwned}}, balls {{flowerCount}} {{flowerPoints}} · Bottom NECTAR {{bottomNectar}} {{bottomNectarPoints}} · GARDEN {{gardenCount}} balls {{gardenPoints}} · penalties received {{foulPoints}}',
+        '{{alliance}} {{total}} pts: LEAVE {{leave}} pts · PARK {{park}} pts · HIVE TIP {{tips}}× {{tipPoints}} pts · CELL {{cellCount}} balls {{cellPoints}} pts · FLOWER owned {{flowersOwned}}, balls {{flowerCount}}, {{flowerPoints}} pts · Bottom NECTAR {{bottomNectar}} balls {{bottomNectarPoints}} pts · GARDEN {{gardenCount}} balls {{gardenPoints}} pts · penalties received {{foulPoints}} pts',
       estimateHint:
         'This is an estimated score. Official judging is done by people (CM 10.5). See the Match tab in the panel below for details.'
     },
@@ -1390,6 +1392,8 @@ const en: Messages = {
       'Points for violations (G410 etc.) by this robot’s alliance go into the opposing alliance’s “Penalties received” and not into your total.',
     autonomousNote:
       'This is an Autonomous OpMode run. In Table 10-2, CELL, FLOWER, Bottom NECTAR and GARDEN score only in the TELEOP column, so only counts are shown and the points are 0.',
+    noBalls:
+      'The run started with game elements (balls) off, so TIP, CELL, FLOWER, Bottom NECTAR and GARDEN are not counted (only LEAVE and PARK are). Turn them on in Preferences › Simulation or in the Field inspector (from the next INIT).',
     events: 'Events',
     noEvents: 'No events yet.',
     help: 'This is an estimated score. Official judging is done by people (CM 10.5). Ambiguous rules (who scores TIP and CELL, the FLOWER scoring volume, what “at rest” means …) are assumptions collected in docs/assumptions.md.',
@@ -1398,7 +1402,9 @@ const en: Messages = {
       unavailable:
         'This run did not count score (the field season has no scoring table, or no robot with hardware). Run a project with a robot in the BIOBUZZ season to see it.',
       off: 'The run started with score and match clock off. Turn them on in Preferences › Simulation › Match (from the next INIT).',
-      waiting: 'Waiting for the first match values (the match clock runs after START).'
+      waiting: 'Waiting for the first match values (the match clock runs after START).',
+      noData:
+        'This run ended before it sent any match values (a compile error or a stop during INIT, for example). Check the Console.'
     }
   },
   hardware: {

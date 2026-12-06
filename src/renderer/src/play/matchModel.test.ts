@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import en from '../i18n/locales/en'
 import ko from '../i18n/locales/ko'
 import {
+  BALL_ONLY_ROWS,
   MATCH_ROW_KEYS,
   TELEOP_ONLY_ROWS,
   formatMatchTime,
@@ -90,7 +91,7 @@ describe('matchRows', () => {
   const rows = matchRows(score)
   const row = (key: string): (typeof rows)[number] => rows.find((entry) => entry.key === key)!
 
-  it('행은 표 순서대로 아홉 개이고 알라이언스마다 칸을 둔다', () => {
+  it('행은 표 순서대로 아홉 개이고 얼라이언스마다 칸을 둔다', () => {
     expect(rows.map((entry) => entry.key)).toEqual([...MATCH_ROW_KEYS])
     expect(MATCH_ROW_KEYS).toEqual([
       'leave',
@@ -128,10 +129,17 @@ describe('matchRows', () => {
   it('Autonomous에서 개수만 세는 행은 CELL·FLOWER·Bottom NECTAR·GARDEN이다', () => {
     expect([...TELEOP_ONLY_ROWS]).toEqual(['cell', 'flower', 'bottomNectar', 'garden'])
   })
+
+  it('경기 요소(공)를 끄면 세지 않는 행은 TIP·CELL·FLOWER·Bottom NECTAR·GARDEN이다(LEAVE·PARK는 센다)', () => {
+    expect([...BALL_ONLY_ROWS]).toEqual(['tip', 'cell', 'flower', 'bottomNectar', 'garden'])
+    for (const key of BALL_ONLY_ROWS) expect(MATCH_ROW_KEYS).toContain(key)
+    expect(BALL_ONLY_ROWS).not.toContain('leave')
+    expect(BALL_ONLY_ROWS).not.toContain('park')
+  })
 })
 
 describe('상대에게 준 점수', () => {
-  it('내 알라이언스가 낸 위반은 상대의 받은 페널티로 들어가므로 그 값을 본다', () => {
+  it('내 얼라이언스가 낸 위반은 상대의 받은 페널티로 들어가므로 그 값을 본다', () => {
     const score = scoreOf({ foulPoints: 5, total: 5 }, { foulPoints: 40, total: 40 })
     expect(opponentOf('red')).toBe('blue')
     expect(opponentOf('blue')).toBe('red')
@@ -198,20 +206,30 @@ describe('matchEmptyReason', () => {
     })
 
   it('실행한 적 없으면 noRun', () => {
-    expect(matchEmptyReason(EMPTY_MATCH)).toBe('noRun')
+    expect(matchEmptyReason(EMPTY_MATCH, false)).toBe('noRun')
   })
 
   it('요청을 보내지 않은 실행(득점표 없는 시즌·로봇 없음)은 unavailable', () => {
-    expect(matchEmptyReason(init({ request: null }))).toBe('unavailable')
+    expect(matchEmptyReason(init({ request: null }), false)).toBe('unavailable')
   })
 
   it('점수를 끄고 실행했으면 off, 켰으면 첫 값을 기다리는 waiting', () => {
-    expect(matchEmptyReason(init({ request: { ...request, scoring: false } }))).toBe('off')
-    expect(matchEmptyReason(init({}))).toBe('waiting')
+    expect(matchEmptyReason(init({ request: { ...request, scoring: false } }), false)).toBe('off')
+    expect(matchEmptyReason(init({}), false)).toBe('waiting')
+  })
+
+  it('실행이 끝났는데 시계를 한 번도 받지 못했으면 noData, 시계를 받았거나 요청이 점수를 세지 않으면 아니다', () => {
+    expect(matchEmptyReason(init({}), true)).toBe('noData')
+    // 요청이 점수를 끈 실행·점수를 세지 않은 실행·실행하지 않은 조각은 끝났다는 정보로 바뀌지 않는다
+    expect(matchEmptyReason(init({ request: { ...request, scoring: false } }), true)).toBe('off')
+    expect(matchEmptyReason(init({ request: null }), true)).toBe('unavailable')
+    expect(matchEmptyReason(EMPTY_MATCH, true)).toBe('noRun')
+    // 시계를 한 번이라도 받았으면 noData가 아니다(점수만 못 받은 반쪽 조각은 계속 기다리는 중)
+    expect(matchEmptyReason({ ...init({}), clock: clockAt('pre', 0) }, true)).toBe('waiting')
   })
 
   it('모든 이유에 ko·en 글자가 있다', () => {
-    for (const reason of ['noRun', 'unavailable', 'off', 'waiting'] as const) {
+    for (const reason of ['noRun', 'unavailable', 'off', 'waiting', 'noData'] as const) {
       expect(t(`match.empty.${reason}`).length).toBeGreaterThan(5)
       expect(tEn(`match.empty.${reason}`).length).toBeGreaterThan(5)
     }
