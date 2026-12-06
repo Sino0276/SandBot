@@ -236,6 +236,17 @@ export function applyMatchEvent(
   }
 }
 
+// ---- 실행이 끝났을 때 ----
+
+// 실행이 끝났다(phase finished·finished): 관측기가 finish에서 던졌거나 실행이 중간에 잘려 마지막(final) 이벤트가 오지 않아도
+// "판정 중"은 끝난다(그대로 두면 다음 INIT까지 탭과 툴바 배지가 판정 중으로 남는다). 이 실행의 조각이고 판정 중일 때만 새 조각을
+// 돌려주고, 아니면 같은 객체다(스토어가 다시 그리지 않게). final·점수·사건은 그대로 둔다: 정지 대기를 마친 마지막 평가는
+// finished 뒤에 올 수도 있어 그때 final을 받는다. [결정: 6d-1 리뷰 — final 없이 finished만 온 실행의 "판정 중" 고착]
+export function endMatchJudging(match: MatchData, runId: string): MatchData {
+  if (match.runId !== runId || !match.judging) return match
+  return { ...match, judging: false }
+}
+
 // ---- 툴바 배지 ----
 
 // 툴바 배지가 보일 것의 평평한 키(스토어 선택자용: 값이 문자열이라 10 Hz로 오는 시계·점수 갱신에는 다시 그리지 않고,

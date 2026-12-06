@@ -37,7 +37,7 @@ import {
 import { configPathKey, extendBaseline } from './dashConfigModel'
 import type { PadSlots } from './gamepad'
 import { libraryReportLines, linkWarningLines } from './libraryConsole'
-import { applyMatchEvent, EMPTY_MATCH, type MatchData } from './matchState'
+import { applyMatchEvent, EMPTY_MATCH, endMatchJudging, type MatchData } from './matchState'
 import { compareOpModes } from './opModeList'
 import {
   loadConsolePrefs,
@@ -453,6 +453,12 @@ function endGame(data: PlayData, run: PlayRun): Pick<PlayData, 'simGame' | 'ghos
   }
 }
 
+// 실행이 끝날 때 경기 조각: final 없이 끝나도 "판정 중"은 끝난다(바뀔 것이 없으면 아무것도 돌려주지 않아 같은 조각을 그대로 둔다)
+function endMatch(data: PlayData, run: PlayRun): Pick<PlayData, 'match'> | Record<string, never> {
+  const match = endMatchJudging(data.match, run.runId)
+  return match === data.match ? {} : { match }
+}
+
 // pose 이벤트의 관절 값: 실행의 관절 수와 같은 길이의 유한 수 목록만 받는다(메인이 확인하지만 렌더러도 모양이 다른 값으로
 // 다른 관절을 움직이지 않게)
 function poseJoints(
@@ -649,7 +655,9 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
       if (PHASE_ORDER.indexOf(event.phase) <= PHASE_ORDER.indexOf(run.phase)) return {}
       return {
         // 호스트는 phase finished를 finished 이벤트보다 먼저 보낸다(session.finish). 먼저 오는 쪽이 잔상을 남긴다.
-        ...(event.phase === 'finished' ? { ...endPose(data, run), ...endGame(data, run) } : {}),
+        ...(event.phase === 'finished'
+          ? { ...endPose(data, run), ...endGame(data, run), ...endMatch(data, run) }
+          : {}),
         run: {
           ...run,
           phase: event.phase,
@@ -882,6 +890,7 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
       return {
         ...endPose(data, run),
         ...endGame(data, run),
+        ...endMatch(data, run),
         run: {
           ...run,
           phase: 'finished',
