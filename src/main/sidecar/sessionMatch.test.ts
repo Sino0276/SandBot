@@ -774,6 +774,7 @@ describe('SidecarSession 정지 대기(atRest)', () => {
     const context = setup({ world, match: { observer, ...MATCH } })
     boot(context.proc)
     context.proc.line(tick(0))
+    context.session.command({ type: 'start' })
     context.proc.line(tick(1, { phase: 'running' }))
     context.proc.line({ type: 'finished', tNanos: 5 * MS, reason: 'stopped' })
     expect(context.of('pose').at(-1)?.tNanos).toBe(60 * MS)
@@ -868,5 +869,190 @@ describe('SidecarSession TeleOp 2:00 자동 정지', () => {
     proc.line(tick(1, { tNanos: 100 * MS }))
     proc.line(tick(2, { tNanos: 120_100 * MS, phase: 'running' }))
     expect(proc.replies().flatMap((reply) => reply.events)).toEqual(['start'])
+  })
+})
+
+// ---- 6d-1 리뷰 수정: 정지 대기의 실제 시간 묶음·START 전 끝·fail safe 출력·마무리 예외 ----
+
+describe('SidecarSession 정지 대기: 리뷰 수정', () => {
+  // 세계 틱 하나가 실제 시간으로 ms만큼 걸리는 것처럼 가짜 시계의 now()만 민다(타이머 시각 time은 그대로라 advance가 되돌지 않는다)
+  class CostClock extends FakeClock {
+    cost = 0
+    override now = (): number => this.time + this.cost
+  }
+  function slowWorld(clock: CostClock, costMs: number): FakeWorld {
+    const fake = matchWorld({ restAt: Infinity })
+    const step = fake.world.step
+    fake.world.step = (tNanos, outputs) => {
+      clock.cost += costMs
+      return step(tNanos, outputs)
+    }
+    return fake
+  }
+
+  it('한 묶음은 실제 시간 한도를 넘으면 끊고 양보한다(틱이 비쌀수록 묶음이 짧다)', () => {
+    const observer = new FakeObserver()
+    const clock = new CostClock()
+    const fake = slowWorld(clock, 4)
+    const context = setup({ clock, world: fake.world, match: { observer, ...MATCH } })
+    boot(context.proc)
+    context.proc.line(tick(0))
+    context.session.command({ type: 'start' })
+    context.proc.line(tick(1))
+    context.proc.line({ type: 'state', tNanos: 1 * TICK_NANOS, phase: 'running' })
+    stopAndFinish(context, 2)
+    // 첫 묶음(finished 줄 안)은 한도(10 ms)를 넘은 3틱(각 4 ms)에서 끊긴다: settle 한 틱 + 3틱(앞의 틱 넷은 사이드카 틱)
+    expect(fake.steps.length - 4).toBe(1 + 3)
+    expect(context.session.finished).toBe(false)
+    expect(clock.pendingTimers).toBeGreaterThan(0)
+    // 나머지 묶음도 모두 짧고(양보 타이머가 틱 3개마다 걸린다), 결국 10 s 한도에서 끝난다
+    let yields = 0
+    const schedule = clock.setTimeout
+    clock.setTimeout = (fn, ms) => {
+      yields++
+      return schedule(fn, ms)
+    }
+    let rounds = 0
+    while (!context.session.finished && clock.pendingTimers > 0 && rounds < 10) {
+      clock.advance(0)
+      rounds++
+    }
+    expect(context.session.finished).toBe(true)
+    // 100틱 묶음이면 약 20번인 양보가 3틱 묶음이라 600번 넘는다
+    expect(yields).toBeGreaterThan(600)
+    expect(fake.steps.at(-1)).toBeLessThanOrEqual(4 * TICK_NANOS + REST_WAIT_NANOS)
+  })
+
+  it('가짜 시계처럼 시간이 멈춰 있으면 틱 수 한도(100틱)만 적용된다', () => {
+    const observer = new FakeObserver()
+    const fake = matchWorld({ restAt: Infinity })
+    const context = setup({ world: fake.world, match: { observer, ...MATCH } })
+    boot(context.proc)
+    context.proc.line(tick(0))
+    context.session.command({ type: 'start' })
+    context.proc.line(tick(1))
+    context.proc.line({ type: 'state', tNanos: 1 * TICK_NANOS, phase: 'running' })
+    stopAndFinish(context, 2)
+    // 사이드카 틱 넷 + settle 한 틱 + 한 묶음 100틱
+    expect(fake.steps.length).toBe(4 + 1 + 100)
+  })
+
+  it('START 전에 STOP·끝남: 경기가 아니라서 stop·finish·정지 대기·final이 없다', () => {
+    const observer = new FakeObserver()
+    const fake = matchWorld({ restAt: Infinity })
+    const context = setup({ world: fake.world, match: { observer, ...MATCH } })
+    boot(context.proc)
+    context.proc.line(tick(0))
+    context.proc.line(tick(1))
+    context.session.command({ type: 'stop' })
+    context.proc.line(tick(2))
+    context.proc.line({ type: 'state', tNanos: 2 * TICK_NANOS, phase: 'stopping' })
+    context.proc.line(tick(3, { phase: 'stopping' }))
+    const stepsBefore = fake.steps.length
+    context.proc.line({ type: 'finished', tNanos: 3 * TICK_NANOS, reason: 'stopped' })
+    expect(context.session.finished).toBe(true)
+    // settle 한 틱만(정지 대기 없음)
+    expect(fake.steps.length - stepsBefore).toBe(1)
+    expect(observer.fns).not.toContain('stop')
+    expect(observer.fns).not.toContain('finish')
+    const matches = context.of('match')
+    expect(matches.some((m) => m.final === true || m.judging === true)).toBe(false)
+    expect(matches.every((m) => m.clock.phase === 'pre')).toBe(true)
+    expect(context.events.at(-1)?.type).toBe('finished')
+  })
+
+  it('프로세스 충돌·stall 종료(사이드카 fail safe 없음)에서는 정지 대기가 fail safe 출력으로 돈다', () => {
+    const driving = {
+      motor: { enabled: true, power: 0.5, velocity: 120, mode: 'RUN_USING_ENCODER' }
+    }
+    const servo = { arm: { pwm: true, pulseUs: 1500 } }
+    const seen: Record<string, DeviceValues>[] = []
+    const observer = new FakeObserver()
+    const fake = matchWorld({ restAt: 60 * TICK_NANOS })
+    const step = fake.world.step
+    fake.world.step = (tNanos, outputs) => {
+      seen.push(outputs)
+      return step(tNanos, outputs)
+    }
+    const context = setup({ world: fake.world, match: { observer, ...MATCH } })
+    boot(context.proc)
+    context.proc.line(tick(0, { outputs: { ...driving, ...servo } }))
+    context.session.command({ type: 'start' })
+    context.proc.line(tick(1, { phase: 'running', outputs: { ...driving, ...servo } }))
+    context.proc.line({ type: 'state', tNanos: 1 * TICK_NANOS, phase: 'running' })
+    context.proc.line(tick(2, { phase: 'running', outputs: { ...driving, ...servo } }))
+    context.proc.exit(1)
+    while (!context.session.finished && context.clock.pendingTimers > 0) context.clock.advance(0)
+    expect(context.session.finished).toBe(true)
+    expect(context.of('finished')[0].reason).toBe('crashed')
+    // 틱마다 세계에 준 출력(앞 셋)은 사이드카의 것이고, settle 틱부터는 fail safe다: 모터 꺼짐·power 0, 서보 PWM 끔
+    const settle = seen[3]
+    expect(settle).toEqual(seen[2])
+    const rest = seen[4]
+    expect(rest.motor).toEqual({
+      enabled: false,
+      power: 0,
+      velocity: null,
+      mode: 'RUN_USING_ENCODER'
+    })
+    expect(rest.arm).toEqual({ pwm: false, pulseUs: 1500 })
+    // 정상 STOP(stopping 틱)은 사이드카가 이미 꺼 둔 출력 그대로다
+    const normalObserver = new FakeObserver()
+    const normalSeen: Record<string, DeviceValues>[] = []
+    const normalWorld = matchWorld({ restAt: 60 * TICK_NANOS })
+    const normalStep = normalWorld.world.step
+    normalWorld.world.step = (tNanos, outputs) => {
+      normalSeen.push(outputs)
+      return normalStep(tNanos, outputs)
+    }
+    const normal = setup({
+      world: normalWorld.world,
+      match: { observer: normalObserver, ...MATCH }
+    })
+    boot(normal.proc)
+    normal.proc.line(tick(0))
+    normal.session.command({ type: 'start' })
+    normal.proc.line(tick(1, { phase: 'running' }))
+    normal.proc.line({ type: 'state', tNanos: 1 * TICK_NANOS, phase: 'running' })
+    normal.session.command({ type: 'stop' })
+    normal.proc.line(tick(2, { phase: 'running', outputs: driving }))
+    normal.proc.line({ type: 'state', tNanos: 2 * TICK_NANOS, phase: 'stopping' })
+    const stopping = {
+      motor: { enabled: false, power: 0, velocity: null, mode: 'RUN_USING_ENCODER' }
+    }
+    normal.proc.line(tick(3, { phase: 'stopping', outputs: stopping }))
+    normal.proc.line({ type: 'finished', tNanos: 3 * TICK_NANOS, reason: 'stopped' })
+    while (!normal.session.finished && normal.clock.pendingTimers > 0) normal.clock.advance(0)
+    expect(normalSeen.at(-1)).toEqual(stopping)
+  })
+
+  it('마무리(final 전송)가 던져도 finished를 한 번 보내고 done이 풀린다(컨트롤러가 갇히지 않는다)', async () => {
+    const observer = new FakeObserver()
+    const fake = matchWorld({ restAt: 0 })
+    let armed = true
+    const base: PlayEvent[] = []
+    const context = setup({
+      world: fake.world,
+      match: { observer, ...MATCH },
+      emit: (event) => {
+        if (armed && event.type === 'match' && event.final === true) {
+          armed = false
+          throw new Error('emit failure')
+        }
+        base.push(event)
+      }
+    })
+    boot(context.proc)
+    context.proc.line(tick(0))
+    context.session.command({ type: 'start' })
+    context.proc.line(tick(1))
+    context.proc.line({ type: 'state', tNanos: 1 * TICK_NANOS, phase: 'running' })
+    stopAndFinish(context, 2)
+    while (!context.session.finished && context.clock.pendingTimers > 0) context.clock.advance(0)
+    expect(context.session.finished).toBe(true)
+    expect(base.filter((e) => e.type === 'finished')).toHaveLength(1)
+    expect(base.at(-1)?.type).toBe('finished')
+    context.proc.exit(0)
+    await context.session.done
   })
 })

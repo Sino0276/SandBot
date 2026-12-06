@@ -186,7 +186,7 @@ describe('I2 경주: STOP 없이 끝나는 실행', () => {
     expect(phases).toEqual(['teleop', 'ended'])
   }, 60_000)
 
-  it('START 전에 끝남(INIT에서 충돌): 경기 이벤트는 pre와 final(ended, 0점)뿐이고 세션은 정상으로 끝난다', () => {
+  it('START 전에 끝남(INIT에서 충돌): 경기가 아니라서 final·판정 중이 없고 세션은 정상으로 끝난다(finished가 마지막)', () => {
     const { world, spec } = tipWorld()
     const run = driveMatchRun({
       world,
@@ -200,8 +200,10 @@ describe('I2 경주: STOP 없이 끝나는 실행', () => {
     run.proc.exit(1)
     while (!run.session.finished && run.clock.pendingTimers > 0) run.clock.advance(0)
     expect(run.session.finished).toBe(true)
-    expectCleanEnd(run.events)
-    const last = matchesOf(run.events).at(-1)!
-    expect(last.score.red.total + last.score.blue.total).toBe(0)
+    expect(run.events.filter((e) => e.type === 'finished')).toHaveLength(1)
+    expect(run.events.at(-1)?.type).toBe('finished')
+    const matches = matchesOf(run.events)
+    expect(matches.some((m) => m.final === true || m.judging === true)).toBe(false)
+    expect(matches.every((m) => m.clock.phase === 'pre')).toBe(true)
   }, 60_000)
 })

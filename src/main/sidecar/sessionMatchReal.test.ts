@@ -474,16 +474,19 @@ describe('I2: 자동 정지(진짜 세션 + 진짜 관측기)', () => {
 // ---- 이상한 경우: 특성 기록 ----
 
 describe('I2: 경계 사례(현재 동작을 기록한다)', () => {
-  it('START 전에 STOP: ended 단계 사건과 judging·final이 나가고 점수는 0이다', () => {
+  it('START 전에 STOP: 경기가 아니다 — ended·judging·final이 없고 정지 대기도 없다(시계는 pre에 머문다)', () => {
     const { world, spec } = tipWorld()
     const run = driveMatchRun({ world, spec, match: ON, runTicks: 4, noStart: true })
     const matches = matchesOf(run.events)
-    expect(innerEvents(run.events).flatMap((e) => (e.kind === 'phase' ? [e.phase] : []))).toEqual([
-      'ended'
-    ])
-    expect(matches.at(-1)!.final).toBe(true)
-    expect(matches.at(-1)!.score.red.total + matches.at(-1)!.score.blue.total).toBe(0)
-    expect(matches.at(-1)!.clock).toMatchObject({ phase: 'ended', seconds: 0 })
+    expect(innerEvents(run.events).flatMap((e) => (e.kind === 'phase' ? [e.phase] : []))).toEqual(
+      []
+    )
+    expect(matches.some((m) => m.final === true || m.judging === true)).toBe(false)
+    expect(matches.every((m) => m.clock.phase === 'pre' && m.clock.seconds === 0)).toBe(true)
+    expect(matches.every((m) => m.score.red.total + m.score.blue.total === 0)).toBe(true)
+    // settle 한 틱만 더 돌았다(정지 대기 없음)
+    expect(run.rest.steps).toBe(1)
+    expect(run.events.at(-1)?.type).toBe('finished')
   }, 60_000)
 
   it('관측기가 finish에서 던지면 worldError를 한 번 알리고 final 없이 finished로 끝난다(판정 중 이벤트가 마지막이다)', () => {
@@ -552,17 +555,18 @@ describe('I2: 경계 사례(현재 동작을 기록한다)', () => {
     expect(run.events.filter((e) => e.type === 'finished')).toHaveLength(1)
   }, 60_000)
 
-  it('OBSERVATION: STOP 뒤 정지 대기 동안 경기 시계의 초와 마지막 1분 표식이 계속 진행한다(시계는 STOP 시각에서 멈추지 않는다)', () => {
+  it('STOP 뒤 정지 대기 동안 시계 표시는 STOP 시각에 멈추고, 마지막 평가 사건(final)의 seconds만 실제 시각을 가리킨다', () => {
     const { world, spec } = tipWorld()
     const run = driveMatchRun({ world, spec, match: ON, runTicks: BEFORE_TIP_TICKS })
     const matches = matchesOf(run.events)
     const stop = matches.find((event) => event.clock.phase === 'ended')!
     const last = matches.at(-1)!
-    // STOP은 1.5 s에 적용됐지만 final의 시계는 정지 대기가 끝난 시각(약 5.5 s)을 가리킨다
+    // STOP은 1.5 s에 적용됐다: 정지 대기가 끝나도(약 5.5 s) 시계 표시는 그대로다
     expect(stop.clock.seconds).toBeCloseTo(1.5, 6)
-    expect(last.clock.seconds).toBeGreaterThan(stop.clock.seconds + 3)
+    expect(last.clock.seconds).toBe(stop.clock.seconds)
     expect(last.clock.phase).toBe('ended')
+    expect(last.clock.finalMinute).toBe(false)
     const finalEvent = last.events.find((e) => e.kind === 'final')!
-    expect('seconds' in finalEvent ? finalEvent.seconds : 0).toBe(last.clock.seconds)
+    expect('seconds' in finalEvent ? finalEvent.seconds : 0).toBeGreaterThan(stop.clock.seconds + 3)
   }, 60_000)
 })

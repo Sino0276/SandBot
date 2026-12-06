@@ -48,6 +48,7 @@ import {
 import type { ProcessExit, SidecarProcess } from './process'
 import { LineSplitter, parseSidecarLine, ProtocolError } from './protocol'
 import { simFilePath } from './simFiles'
+import { failSafeOutputs } from './failSafe'
 import { EMPTY_WORLD, type SimWorld } from './world'
 
 // 사이드카 실행 하나(호스트 쪽). 사이드카는 가상 시계로 돌고, 가상 시간이 틱 경계를 넘을 때마다 tick을 보내고
@@ -182,6 +183,9 @@ const MATCH_INTERVAL_MS = 100
 // 모두 멈춘 뒤 판정하지만 멈춤의 수치 정의가 없고(Q&A 54 미답) 한도도 없다]. 묶음마다 이벤트 루프에 양보하는 틱 수
 export const REST_WAIT_NANOS = 10_000_000_000
 const REST_BATCH_TICKS = 100
+// 한 묶음의 실제 시간 한도(ms): 틱 하나의 비용이 장면마다 100배쯤 다르므로 틱 수만으로는 메인 프로세스가 1 s 가까이 막힐 수 있다
+// (공이 많이 엉킨 장면에서 100틱이 0.8–1.1 s, 6d-1 리뷰). 한도를 넘으면 묶음을 끊고 양보한다 [결정: UI·IPC가 한 프레임 안에 돌아오게]
+const REST_BATCH_MS = 10
 // 실행 하나에서 보내는 simNotice의 최대 수(세계가 안내를 끝없이 만들지 않게)
 const MAX_SIM_NOTICES = 64
 const LOG_FLUSH_MS = 50
@@ -446,7 +450,12 @@ export class SidecarSession {
   private readonly dashThrottle: Throttle
   private dashConfig: DashConfigMessage | null = null
   private readonly dashConfigThrottle: Throttle
-  private outputs: { tNanos: number; outputs: Record<string, DeviceValues> } | null = null
+  // stopping: 이 틱을 보낸 때 사이드카가 이미 STOP 처리(허브 fail safe)를 했다(OpModePhase 'stopping')
+  private outputs: {
+    tNanos: number
+    outputs: Record<string, DeviceValues>
+    stopping: boolean
+  } | null = null
   private lastDevicesKey = ''
   private readonly devicesThrottle: Throttle
   // 세계가 보낸 입력: 다음 답에 실을 것(답 없이 넘긴 틱의 것도 합친다)과 지금까지의 누적(devices 이벤트)
@@ -759,7 +768,11 @@ export class SidecarSession {
     // 틱이 왔다 = OpMode 스레드가 다시 가상 시계를 쓴다(stall이 풀렸다)
     this.stalled = false
     this.lastLoops = tick.loops
-    this.outputs = { tNanos: tick.tNanos, outputs: tick.outputs }
+    this.outputs = {
+      tNanos: tick.tNanos,
+      outputs: tick.outputs,
+      stopping: tick.phase === 'stopping'
+    }
     this.stepWorld(tick.tNanos, tick.outputs)
     this.devicesThrottle.request()
     // 답하지 않은 틱이 있는데 새 틱이 오면(사이드카가 답을 기다리지 않은 틱) 앞의 것은 답 없이 넘긴다
@@ -1245,10 +1258,12 @@ export class SidecarSession {
   // atRest 없음, 정리 중, 돌릴 출력 없음) false: 대기 없이 끝낸다. 이미 멈춰 있으면 바로 끝난다(true를 돌려주고 그 안에서 끝냄)
   private beginRest(reason: FinishReason | 'killed' | 'crashed', detail: string): boolean {
     const last = this.outputs
+    // 경기가 끝나지 않았으면(START 전에 끝남·STOP을 적용하지 못함) 판정할 것이 없으니 기다리지 않는다
     if (
       this.match === null ||
       this.matchBroken ||
       !this.matchObserved ||
+      !this.matchStopped ||
       this.disposed ||
       last === null ||
       typeof this.world.atRest !== 'function'
@@ -1259,7 +1274,8 @@ export class SidecarSession {
     this.finishing = {
       reason,
       detail,
-      outputs: last.outputs,
+      // 사이드카가 fail safe를 걸지 못하고 끝났으면(충돌·프로토콜 오류·stall 종료) 같은 효과를 준다(failSafe.ts)
+      outputs: last.stopping ? last.outputs : failSafeOutputs(last.outputs),
       t,
       endT: t + REST_WAIT_NANOS,
       timer: null
@@ -1268,24 +1284,73 @@ export class SidecarSession {
     return true
   }
 
-  // 한 묶음(REST_BATCH_TICKS틱)을 돌리고, 아직 멈추지 않았으면 이벤트 루프에 양보한 뒤 다음 묶음을 부른다
+  // 한 묶음(REST_BATCH_TICKS틱, 실제 시간 REST_BATCH_MS까지)을 돌리고, 아직 멈추지 않았으면 이벤트 루프에 양보한 뒤 다음 묶음을 부른다.
+  // 세계 밖의 예외(알림·throttle·emit)가 나도 세션이 갇히지 않게 늘 끝낸다(finished를 보내고 done을 푼다)
   private restBatch(): void {
     const rest = this.finishing
     if (rest === null) return
     rest.timer = null
-    for (let i = 0; i < REST_BATCH_TICKS; i++) {
-      if (this.restAtRest() || rest.t >= rest.endT) {
-        this.completeFinish(rest.reason, rest.detail)
-        return
+    let ended = false
+    try {
+      const began = this.clock.now()
+      for (let i = 0; i < REST_BATCH_TICKS; i++) {
+        if (this.restAtRest() || rest.t >= rest.endT) {
+          ended = true
+          break
+        }
+        rest.t += this.tickNanos
+        // 세계가 던지면(worldError는 stepWorld가 한 번 알렸다) 더 돌리지 않고 있는 것으로 끝낸다
+        if (!this.stepWorld(rest.t, rest.outputs)) {
+          ended = true
+          break
+        }
+        // 묶음이 실제 시간으로 길어지면 끊고 양보한다(가짜 시계는 now()가 늘 같아 틱 수 한도만 적용된다)
+        if (this.clock.now() - began >= REST_BATCH_MS) break
       }
-      rest.t += this.tickNanos
-      // 세계가 던지면(worldError는 stepWorld가 한 번 알렸다) 더 돌리지 않고 있는 것으로 끝낸다
-      if (!this.stepWorld(rest.t, rest.outputs)) {
-        this.completeFinish(rest.reason, rest.detail)
-        return
-      }
+    } catch (error) {
+      ended = true
+      this.restFailed(error)
     }
-    rest.timer = this.clock.setTimeout(() => this.restBatch(), 0)
+    if (ended) this.completeRest(rest.reason, rest.detail)
+    else rest.timer = this.clock.setTimeout(() => this.restBatch(), 0)
+  }
+
+  // 정지 대기를 마친다. 마무리(completeFinish)가 던져도 finished는 반드시 보내 컨트롤러가 '바쁨'에 갇히지 않게 한다
+  private completeRest(reason: FinishReason | 'killed' | 'crashed', detail: string): void {
+    try {
+      this.completeFinish(reason, detail)
+    } catch (error) {
+      this.restFailed(error)
+      if (this.finishedEmitted) return
+      this.finishing = null
+      this.finishedEmitted = true
+      this.phase = 'finished'
+      try {
+        this.emit({ type: 'phase', runId: this.runId, phase: 'finished' })
+        this.emit({
+          type: 'finished',
+          runId: this.runId,
+          tNanos: this.latestNanos,
+          reason,
+          detail,
+          preselectTeleOp: ''
+        })
+      } catch {
+        // 보낼 수 없으면 더 할 수 있는 것이 없다
+      }
+      if (this.exitedFlag) this.resolveDone()
+    }
+  }
+
+  // 정지 대기 중 세계 밖에서 난 예외: worldError를 한 번 알린다(알림 자체가 던져도 막지 않는다)
+  private restFailed(error: unknown): void {
+    if (this.worldFailed) return
+    this.worldFailed = true
+    try {
+      this.simNotice(this.matchTNanos, 'worldError', { detail: errorMessage(error) })
+    } catch {
+      // 알릴 수 없어도 끝내는 것이 먼저다
+    }
   }
 
   // 세계가 모두 멈췄는지. 던지면 worldError를 한 번 알리고 멈춘 것으로 본다(더 기다려 봐야 같다)
@@ -1305,7 +1370,7 @@ export class SidecarSession {
   private abortRest(): void {
     const rest = this.finishing
     if (rest === null) return
-    this.completeFinish(rest.reason, rest.detail)
+    this.completeRest(rest.reason, rest.detail)
   }
 
   // ---- 경기 관측기(6d-1) ----
@@ -1370,7 +1435,15 @@ export class SidecarSession {
   // STOP이 적용된 틱(또는 STOP 없이 끝난 실행의 마지막 상태)에 한 번: 경기가 끝났다. 그 뒤로 마지막 match 이벤트까지 "판정 중"이다
   private matchStop(tNanos: number): void {
     const match = this.match
-    if (match === null || this.matchStopped || this.matchFinished || !this.matchObserved) return
+    // START 전에 STOP·끝난 실행은 경기가 아니다(시계는 pre에 머물고 판정·정지 대기·final이 없다)
+    if (
+      match === null ||
+      this.matchStopped ||
+      this.matchFinished ||
+      !this.matchObserved ||
+      this.startNanos === null
+    )
+      return
     const view = this.matchViewNow(tNanos)
     if (view === null) return
     this.matchStopped = true
@@ -1392,6 +1465,11 @@ export class SidecarSession {
     if (match === null || this.matchFinished || this.matchBroken || !this.matchObserved) return
     this.matchFinished = true
     this.matchThrottle.cancel()
+    // 경기가 끝나지 않은 채 끝난 실행(START 전에 끝남): 평가·final 없이 쌓인 사건만 보낸다
+    if (!this.matchStopped) {
+      this.sendMatch()
+      return
+    }
     const tNanos = this.matchTNanos
     // 세계가 상태를 내주지 못하면 평가는 마지막 관측 그대로 두고 final 표시만 보낸다
     const view = this.matchViewNow(tNanos)
