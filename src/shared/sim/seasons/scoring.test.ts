@@ -96,7 +96,7 @@ describe('득점표와 시즌 데이터의 다른 곳이 맞는다', () => {
     })
   })
 
-  it('GARDEN 구역은 벽에 붙은 띠이고, 시작 배치 POLLEN은 알라이언스마다 넷씩 자기 구역 안에 놓인다', () => {
+  it('GARDEN 구역은 벽에 붙은 띠이고, 시작 배치 POLLEN은 얼라이언스마다 넷씩 자기 구역 안에 놓인다', () => {
     const spawns = elementSpawns(
       BIOBUZZ,
       { groups: ['garden'], preloads: [] },
@@ -126,7 +126,7 @@ describe('득점표와 시즌 데이터의 다른 곳이 맞는다', () => {
     expect(gardens[1].rect[0]).toBeCloseTo(-half, 5)
   })
 
-  it('LOADING ZONE 구역은 알라이언스마다 하나이고 자기 벽 쪽에 있다(PARK 판정 대상)', () => {
+  it('LOADING ZONE 구역은 얼라이언스마다 하나이고 자기 벽 쪽에 있다(PARK 판정 대상)', () => {
     const zones = BIOBUZZ.zones.filter((z) => z.key === 'loadingZone')
     expect(zones.map((z) => z.alliance)).toEqual(['red', 'blue'])
     expect(zones[0].rect[1]).toBeCloseTo(-BIOBUZZ.perimeter.innerHalf, 5)

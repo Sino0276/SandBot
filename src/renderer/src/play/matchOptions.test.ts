@@ -38,7 +38,7 @@ describe('matchRequestFor', () => {
     })
   })
 
-  it('알라이언스와 자동 정지를 그대로 넘긴다', () => {
+  it('얼라이언스와 자동 정지를 그대로 넘긴다', () => {
     expect(
       matchRequestFor(settings({ alliance: 'blue', autoStopTeleop: true }), {
         hasWorld: true,

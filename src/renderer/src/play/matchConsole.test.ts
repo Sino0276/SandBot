@@ -107,7 +107,7 @@ describe('점수가 붙는 위반(foul, G410)', () => {
     expect(consoleLevel(entry)).toBe('warning')
   })
 
-  it('규칙·NECTAR 번호·FLOWER 이름·페널티·받는 알라이언스·점수를 보인다', () => {
+  it('규칙·NECTAR 번호·FLOWER 이름·페널티·받는 얼라이언스·점수를 보인다', () => {
     const korean = entryHeadline(entry, t)
     expect(korean).toContain('G410 (예상)')
     expect(korean).toContain('NECTAR 3')
@@ -192,13 +192,13 @@ describe('경기 끝(final)', () => {
     )
   })
 
-  it('로봇의 알라이언스를 모르면 "내 로봇" 없이 보인다', () => {
+  it('로봇의 얼라이언스를 모르면 "내 로봇" 없이 보인다', () => {
     const plain = entryOf(matchEventBody(finalEvent(SCORE), { alliance: null, season: 'none' }))
     expect(entryHeadline(plain, t)).toBe('경기 끝 — 예상 점수: 빨강 59 · 파랑 31')
     expect(entryHeadline(plain, tEn)).not.toContain('my robot')
   })
 
-  it('고른 항목 아래에 알라이언스별 득점 내역 두 줄과 예상 안내가 있다', () => {
+  it('고른 항목 아래에 얼라이언스별 득점 내역 두 줄과 예상 안내가 있다', () => {
     const lines = entryDetailLines(entry, t)
     expect(lines).toHaveLength(4)
     expect(lines[1]).toBe(allianceScoreLine('red', SCORE, t))

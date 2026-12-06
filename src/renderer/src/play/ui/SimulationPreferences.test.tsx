@@ -53,7 +53,7 @@ describe('SimulationPreferences 경기 구역(6d-1)', () => {
   const checkbox = (html: string, key: string): string =>
     html.match(new RegExp(`<input[^>]*data-match-setting="${key}"[^>]*>`))![0]
 
-  it('제목·알라이언스 선택칸·두 체크와 각 도움말이 있다', () => {
+  it('제목·얼라이언스 선택칸·두 체크와 각 도움말이 있다', () => {
     const html = matchHtml({})
     expect(html).toContain(`>${ko.preferences.simulation.match}</h3>`)
     expect(html).toContain(ko.preferences.simulation.alliance)

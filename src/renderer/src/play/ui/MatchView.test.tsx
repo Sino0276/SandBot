@@ -185,7 +185,7 @@ describe('경기 탭 데이터', () => {
     expect(cell(html, 'foul.blue')).toBe('<span class="match-points">40</span>')
   })
 
-  it('로봇의 알라이언스(빨강) 열을 강조하고 머리글에 aria-current와 "내 로봇"을 둔다', () => {
+  it('로봇의 얼라이언스(빨강) 열을 강조하고 머리글에 aria-current와 "내 로봇"을 둔다', () => {
     expect(cell(html, 'total.red')).toBeDefined()
     expect(html).toMatch(/<td class="match-cell is-mine" data-match-cell="total\.red"/)
     expect(html).toMatch(/<td class="match-cell" data-match-cell="total\.blue"/)
@@ -202,7 +202,7 @@ describe('경기 탭 데이터', () => {
     expect(blue).toMatch(/<td class="match-cell" data-match-cell="total\.red"/)
   })
 
-  it('요청을 보내지 않은 실행의 값이 없으면 지금 설정의 알라이언스를 강조한다', () => {
+  it('요청을 보내지 않은 실행의 값이 없으면 지금 설정의 얼라이언스를 강조한다', () => {
     Object.assign(initial, {
       match: {
         ...initialMatch({ runId: 'r1', season: 'biobuzz', request: null, flavor: 'TeleOp' }),
@@ -216,9 +216,9 @@ describe('경기 탭 데이터', () => {
     )
   })
 
-  it('"상대에게 준 점수"는 상대 알라이언스의 받은 페널티를 따로 보인다(내 합계와 섞지 않는다)', () => {
+  it('"상대에게 준 점수"는 상대 얼라이언스의 받은 페널티를 따로 보인다(내 합계와 섞지 않는다)', () => {
     expect(html).toContain('data-match="given"')
-    expect(html).toContain('이 로봇이 낸 위반으로 파랑 알라이언스가 받은 점수: 40점')
+    expect(html).toContain('이 로봇이 낸 위반으로 파랑 얼라이언스가 받은 점수: 40점')
     expect(html).toContain(esc(ko.match.givenHint))
   })
 

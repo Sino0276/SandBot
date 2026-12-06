@@ -90,7 +90,7 @@ describe('matchRows', () => {
   const rows = matchRows(score)
   const row = (key: string): (typeof rows)[number] => rows.find((entry) => entry.key === key)!
 
-  it('행은 표 순서대로 아홉 개이고 알라이언스마다 칸을 둔다', () => {
+  it('행은 표 순서대로 아홉 개이고 얼라이언스마다 칸을 둔다', () => {
     expect(rows.map((entry) => entry.key)).toEqual([...MATCH_ROW_KEYS])
     expect(MATCH_ROW_KEYS).toEqual([
       'leave',
@@ -131,7 +131,7 @@ describe('matchRows', () => {
 })
 
 describe('상대에게 준 점수', () => {
-  it('내 알라이언스가 낸 위반은 상대의 받은 페널티로 들어가므로 그 값을 본다', () => {
+  it('내 얼라이언스가 낸 위반은 상대의 받은 페널티로 들어가므로 그 값을 본다', () => {
     const score = scoreOf({ foulPoints: 5, total: 5 }, { foulPoints: 40, total: 40 })
     expect(opponentOf('red')).toBe('blue')
     expect(opponentOf('blue')).toBe('red')

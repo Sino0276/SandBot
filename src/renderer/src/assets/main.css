@@ -2922,7 +2922,7 @@ button.usage-header:hover {
   color: var(--color-text-muted);
 }
 
-/* 경기 탭(6d-1): 경기 단계·시계, 알라이언스별 예상 점수 표, 사건 목록. 빨강·파랑은 알라이언스 색 */
+/* 경기 탭(6d-1): 경기 단계·시계, 얼라이언스별 예상 점수 표, 사건 목록. 빨강·파랑은 얼라이언스 색 */
 .match-view {
   padding: 8px 12px 12px;
   font-size: 12px;

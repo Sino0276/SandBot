@@ -92,7 +92,7 @@ describe('SimulationPreferences 처리기', () => {
     }
   })
 
-  it('6d-1: 알라이언스 선택칸이 updateSettings({ alliance })를 부르고 모르는 값은 빨강으로 본다', () => {
+  it('6d-1: 얼라이언스 선택칸이 updateSettings({ alliance })를 부르고 모르는 값은 빨강으로 본다', () => {
     state.settings = { ...DEFAULT_PLAY_SETTINGS, alliance: 'red' }
     const select = elements(SimulationPreferences()).find(
       (element) => element.type === 'select' && element.props['data-match-setting'] === 'alliance'

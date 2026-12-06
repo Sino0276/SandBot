@@ -1000,7 +1000,7 @@ const BIOBUZZ_SCORING: FieldScoring = {
     bottomNectar: 5,
     garden: 1
   },
-  // [확인: CM Table 10-4: MINOR FOUL 5점, MAJOR FOUL 20점(상대 알라이언스 점수)]
+  // [확인: CM Table 10-4: MINOR FOUL 5점, MAJOR FOUL 20점(상대 얼라이언스 점수)]
   fouls: { minor: 5, major: 20 },
   // FLOWER 득점 부피: 가운데 고리 윗면부터 위 고리 아랫면까지, 반지름은 위 고리 구멍 [가정: CM 10.5.2는 "위 고리와 가운데 고리 사이"
   // 이고 공식 치수는 CAD Reference 10-4(Onshape, 로그인 필요)라 읽지 못했다. 6b 케이지 CAD 값으로 짠 어림이다. 대체: 그 Onshape

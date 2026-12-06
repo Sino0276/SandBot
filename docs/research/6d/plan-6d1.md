@@ -15,7 +15,7 @@
 
 점수는 공식 Table 10-2의 값이고 "예상 점수"로 보인다. 해석이 갈리는 곳은 모두 `[가정]`이다.
 
-- CELL·GARDEN·FLOWER는 공 하나당 점수, TIP과 CELL은 **그 HIVE 색 알라이언스** 몫, GARDEN은 그 GARDEN의 색(CM 10.5.3에 명시), FLOWER는 가장 위 NECTAR 색이 소유(10.5.2), Bottom NECTAR 보너스는 FLOWER마다 **전체에서 가장 아래** NECTAR의 색(그림 10-5에서 추정).
+- CELL·GARDEN·FLOWER는 공 하나당 점수, TIP과 CELL은 **그 HIVE 색 얼라이언스** 몫, GARDEN은 그 GARDEN의 색(CM 10.5.3에 명시), FLOWER는 가장 위 NECTAR 색이 소유(10.5.2), Bottom NECTAR 보너스는 FLOWER마다 **전체에서 가장 아래** NECTAR의 색(그림 10-5에서 추정).
 - Table 10-2의 CELL·FLOWER·GARDEN 점수는 **TELEOP 열에만** 있다. 그래서 Autonomous OpMode 실행에서는 그 항목이 개수만 보이고 0점이다(공식 표 그대로).
 - 경기 끝 판정: STOP 뒤 "모두 멈춤"(공 모두 잠듦·HIVE 잠듦·로봇 속도 문턱 아래)까지 **최대 10초 `[가정]`** 더 계산한다(CM 10.5 A·C·D·E는 "모두 멈춘 뒤"). "멈춤"의 수치 정의는 공식에 없다(Q&A 54 미답).
 - 페널티는 **G410만 점수에 넣는다**(NECTAR를 마지막 60초 전에 FLOWER 득점 부피에 넣으면 NECTAR마다 MAJOR FOUL 20점, 상대 몫). 점수는 "상대에게 준 점수"로 따로 보인다. G407 CONTROL 근사(공 5개 이상이 로봇 충돌체에 1초 이상 닿음 `[가정]`)는 알림만 한다(점수 없음). G403·G404·G409·G417·G418·G411·G402·G419–G421은 이번 범위 밖이다.
@@ -29,7 +29,7 @@ TU12(2026-12-03)가 나왔다. 바뀐 규칙은 **G411(독점)의 주황 상자 
 
 ## 모르는 것 (추측하지 않는다)
 
-FLOWER 득점 부피의 수치(CAD Reference 10-4는 Onshape 로그인이 필요), "멈춤"의 수치, CELL 내용물·TIP의 점수를 받는 알라이언스(공식 문장이 모호, Q&A 59 미답), Bottom NECTAR가 색별인지 전체인지, LEAVE의 접촉 허용 오차, CONTROL 수치, PARK의 LOADING ZONE이 자기 쪽인지에 대한 명시. 모두 `[가정]`으로 상수 옆 주석과 `docs/assumptions.md` 6d-1 표에 남기고, 공식 값을 받으면 교체한다.
+FLOWER 득점 부피의 수치(CAD Reference 10-4는 Onshape 로그인이 필요), "멈춤"의 수치, CELL 내용물·TIP의 점수를 받는 얼라이언스(공식 문장이 모호, Q&A 59 미답), Bottom NECTAR가 색별인지 전체인지, LEAVE의 접촉 허용 오차, CONTROL 수치, PARK의 LOADING ZONE이 자기 쪽인지에 대한 명시. 모두 `[가정]`으로 상수 옆 주석과 `docs/assumptions.md` 6d-1 표에 남기고, 공식 값을 받으면 교체한다.
 
 ## 버전·해시
 

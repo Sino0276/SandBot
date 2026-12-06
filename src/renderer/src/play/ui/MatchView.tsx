@@ -35,7 +35,7 @@ function ScoreCell({ row, cell }: { row: MatchRow; cell: MatchCell }): React.JSX
   )
 }
 
-// 경기 탭(6d-1, spec-6d1 §6): 경기 단계·시계, 알라이언스별 "예상 점수" 표, 상대에게 준 점수, 사건 목록, 도움말. 경기 시계·점수는
+// 경기 탭(6d-1, spec-6d1 §6): 경기 단계·시계, 얼라이언스별 "예상 점수" 표, 상대에게 준 점수, 사건 목록, 도움말. 경기 시계·점수는
 // 약 10 Hz로 오므로 이 탭이 보일 때만 match 조각을 구독한다(툴바 배지는 평평한 선택자라 이 갱신에 다시 그리지 않는다).
 function MatchView(): React.JSX.Element {
   const { t } = useTranslation()

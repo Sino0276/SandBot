@@ -966,7 +966,7 @@ function ballSensors(): Scenario {
 
 // (12) 6d-1 경기 관측기: (10)의 장면(빨강 HIVE의 위로 향한 CELL에 3N+3P를 던져 한 번 넘어가 쏟아지고, 인테이크가 FLOWER <3>(11)의
 // 맨 아래 POLLEN을 꺼내고, 웹캠이 RED AUDIENCE를 본다)에 FLOWER <1>(9) 위 입구로 떨어뜨린 NECTAR 하나를 더한다. NECTAR는 0.17 s쯤
-// FLOWER의 득점 부피로 들어와 G410 반칙이 되고 그 FLOWER의 소유와 Bottom NECTAR가 된다. GARDEN 공 여덟(알라이언스마다 넷)은 시작
+// FLOWER의 득점 부피로 들어와 G410 반칙이 되고 그 FLOWER의 소유와 Bottom NECTAR가 된다. GARDEN 공 여덟(얼라이언스마다 넷)은 시작
 // 배치 그대로 잠든 채 구역 안에 있고, 위로 향한 CELL의 공은 넘어가기 전 여섯(빨강)·셋(파랑)이다
 const NECTAR_DROP = { x: -1.728254, y: -0.59418, z: 0.7 }
 function matchScene(): Scenario {

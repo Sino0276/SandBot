@@ -102,8 +102,8 @@ export type ConsoleBody =
       season: SeasonId
     }
   // 경기 관측기(6d-1, spec-6d1 §3)의 사건. 점수는 모두 예상이다(공식 판정은 사람이 한다, CM 10.5). 단계 알림은 Console에
-  // 남기지 않는다(툴바 배지가 보인다). hive·credit은 그 알라이언스, 글자는 그릴 때 번역한다.
-  // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 알라이언스 [가정]), points는 그때 구간의 TIP 점수
+  // 남기지 않는다(툴바 배지가 보인다). hive·credit은 그 얼라이언스, 글자는 그릴 때 번역한다.
+  // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 얼라이언스 [가정]), points는 그때 구간의 TIP 점수
   | { type: 'matchTip'; hive: Alliance; phase: MatchPhase; points: number }
   // 점수가 붙는 페널티(6d-1은 G410만): structure는 FLOWER 구조물(시즌에 없는 순번은 원래 글자), nectar는 공 번호 글자
   | {
@@ -118,7 +118,7 @@ export type ConsoleBody =
     }
   // 점수 없는 규칙 알림(G407 CONTROL 근사): count는 로봇에 닿은 공 수 글자
   | { type: 'matchRule'; rule: MatchRule; level: 'info' | 'warning'; count: string }
-  // 실행의 마지막 평가(정지 대기 뒤) 점수. alliance는 시뮬레이션한 로봇의 알라이언스(모르면 null)
+  // 실행의 마지막 평가(정지 대기 뒤) 점수. alliance는 시뮬레이션한 로봇의 얼라이언스(모르면 null)
   | { type: 'matchFinal'; score: MatchScore; alliance: Alliance | null }
 
 export type ConsoleEntry = ConsoleBody & {
@@ -338,7 +338,7 @@ export function entryHeadline(entry: ConsoleBody, t: TFunction): string {
   }
 }
 
-// 알라이언스 이름(빨강·파랑)과 그 색 HIVE의 이름(field.hives.*)
+// 얼라이언스 이름(빨강·파랑)과 그 색 HIVE의 이름(field.hives.*)
 export function allianceText(alliance: Alliance, t: TFunction): string {
   return alliance === 'red' ? t('match.alliance.red') : t('match.alliance.blue')
 }
@@ -358,7 +358,7 @@ function foulStructureText(
     : structure.text
 }
 
-// 한 알라이언스의 득점 내역 한 줄(Console 고른 항목 아래와 검색 글자)
+// 한 얼라이언스의 득점 내역 한 줄(Console 고른 항목 아래와 검색 글자)
 export function allianceScoreLine(alliance: Alliance, score: MatchScore, t: TFunction): string {
   const own = score[alliance]
   return t('console.match.finalLine', {

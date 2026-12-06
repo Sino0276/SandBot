@@ -31,9 +31,9 @@ export type HiveState = { red: HiveSide; blue: HiveSide }
 // gameElements(6a, 사용자 결정 11/13): 움직이는 경기 요소(공)를 켬(기본 켬). 렌더러 전용이고 메인에는 세계 설명 elements로만
 // 간다(끄면 elements 칸을 보내지 않는다). 환경 설정 › 시뮬레이션과 Field 인스펙터에서 바꾼다.
 // alliance·matchScore·autoStopTeleop(6d-1, 사용자 결정 2026-12-06: 로봇의 얼라이언스는 개인 실행 설정): 경기 관측기(점수·경기
-// 시계·규칙 알림)에 쓰는 로봇의 알라이언스(기본 빨강), 점수·경기 시계 켜기(기본 켬), TeleOp를 경기 끝(2:00)에 자동 STOP(기본
+// 시계·규칙 알림)에 쓰는 로봇의 얼라이언스(기본 빨강), 점수·경기 시계 켜기(기본 켬), TeleOp를 경기 끝(2:00)에 자동 STOP(기본
 // 끔, 예전 동작 그대로). 모두 렌더러 전용이고 메인에는 INIT의 PlayInitRequest.match로만 간다(runSettings는 다섯 키 그대로).
-// 환경 설정 › 시뮬레이션(알라이언스·점수·자동 정지)과 Field 인스펙터(알라이언스)에서 바꾼다.
+// 환경 설정 › 시뮬레이션(얼라이언스·점수·자동 정지)과 Field 인스펙터(얼라이언스)에서 바꾼다.
 export type RendererPlaySettings = PlaySettings & {
   hiveState: HiveState
   sensorNoise: boolean

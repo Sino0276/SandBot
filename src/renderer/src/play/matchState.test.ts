@@ -84,7 +84,7 @@ describe('모양 확인', () => {
     expect(isMatchClock([])).toBe(false)
   })
 
-  it('점수: 두 알라이언스의 모든 칸이 유한한 수여야 한다', () => {
+  it('점수: 두 얼라이언스의 모든 칸이 유한한 수여야 한다', () => {
     expect(isMatchScore(scoreOf())).toBe(true)
     const broken = scoreOf()
     expect(isMatchScore({ red: broken.red })).toBe(false)
@@ -159,7 +159,7 @@ describe('matchEventBody', () => {
     ).toEqual({ kind: 'raw', text: '11' })
   })
 
-  it('빠진 params는 빈 글자이고 로봇의 알라이언스를 모르면 final도 null을 담는다', () => {
+  it('빠진 params는 빈 글자이고 로봇의 얼라이언스를 모르면 final도 null을 담는다', () => {
     expect(
       matchEventBody(foulEvent({ params: {} }), { alliance: null, season: 'biobuzz' })
     ).toMatchObject({ nectar: '' })

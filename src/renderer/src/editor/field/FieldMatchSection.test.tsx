@@ -106,7 +106,7 @@ describe('Field 인스펙터의 경기 구역', () => {
     expect(vi.mocked(seasonHasScoring)).toHaveBeenCalledWith('none')
   })
 
-  it('알라이언스 선택칸(기본 빨강)과 도움말을 보인다', () => {
+  it('얼라이언스 선택칸(기본 빨강)과 도움말을 보인다', () => {
     const html = section()
     expect(html).toContain(`aria-label="${ko.field.inspector.match.title}"`)
     expect(html).toContain(ko.field.inspector.match.alliance)
@@ -122,7 +122,7 @@ describe('Field 인스펙터의 경기 구역', () => {
     expect(section()).toContain('<option value="blue" selected="">파랑</option>')
   })
 
-  it('실행이 필드를 잠그면 비활성이고 그 실행이 INIT 때 정한 알라이언스를 보인다', () => {
+  it('실행이 필드를 잠그면 비활성이고 그 실행이 INIT 때 정한 얼라이언스를 보인다', () => {
     setStore(usePlayStore, {
       run: run({ season: 'biobuzz', hiveTipped: [false, false] }),
       // 실행 뒤 개인 설정을 파랑으로 바꿔도 실행 중 값은 그대로다
@@ -164,7 +164,7 @@ describe('Field 인스펙터의 경기 구역', () => {
   })
 })
 
-describe('알라이언스 고르기(setAlliance)', () => {
+describe('얼라이언스 고르기(setAlliance)', () => {
   it('개인 실행 설정만 바꾼다(씬 문서·프로젝트와 무관, 같은 값을 한 번 더 넣어도 그대로)', () => {
     setStore(useSceneStore, { objects: SCENE, field: { season: 'biobuzz' } })
     const before = useSceneStore.getState().objects

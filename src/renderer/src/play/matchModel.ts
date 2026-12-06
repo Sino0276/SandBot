@@ -62,7 +62,7 @@ function cellOf(key: MatchRowKey, score: MatchScore[Alliance]): MatchCell {
   }
 }
 
-// 알라이언스별 점수 표의 행(위에서 아래로). 항목마다 점수와 개수를 함께 둔다
+// 얼라이언스별 점수 표의 행(위에서 아래로). 항목마다 점수와 개수를 함께 둔다
 export function matchRows(score: MatchScore): MatchRow[] {
   return MATCH_ROW_KEYS.map((key) => ({
     key,
@@ -70,7 +70,7 @@ export function matchRows(score: MatchScore): MatchRow[] {
   }))
 }
 
-// 이 로봇의 알라이언스가 낸 페널티로 상대 알라이언스가 받은 점수("상대에게 준 점수", 내 합계에는 들어가지 않는다)
+// 이 로봇의 얼라이언스가 낸 페널티로 상대 얼라이언스가 받은 점수("상대에게 준 점수", 내 합계에는 들어가지 않는다)
 export function penaltyGiven(score: MatchScore, alliance: Alliance): number {
   return score[opponentOf(alliance)].foulPoints
 }
