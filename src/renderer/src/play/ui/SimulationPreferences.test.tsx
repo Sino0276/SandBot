@@ -37,8 +37,45 @@ describe('SimulationPreferences HIVE 상태', () => {
     expect(html).toContain(ko.preferences.simulation.hiveBlue)
     expect(html).toContain(ko.preferences.simulation.hiveHint)
     // 고른 값(option selected): 빨강 넘어감, 파랑 시작
-    const selected = [...html.matchAll(/<option value="(\w+)" selected="">/g)].map((m) => m[1])
+    // (경기 구역(6d-1)이 HIVE 구역 뒤에 있으므로 그 앞까지만 본다)
+    const hiveHtml = html.slice(0, html.indexOf('id="preferences-match"'))
+    const selected = [...hiveHtml.matchAll(/<option value="(\w+)" selected="">/g)].map((m) => m[1])
     expect(selected.slice(-2)).toEqual(['tipped', 'start'])
+  })
+})
+
+describe('SimulationPreferences 경기 구역(6d-1)', () => {
+  const matchHtml = (settings: object): string => {
+    Object.assign(initial, { settings: { ...DEFAULT_PLAY_SETTINGS, ...settings } })
+    const html = renderToStaticMarkup(<SimulationPreferences />)
+    return html.slice(html.indexOf('id="preferences-match"'))
+  }
+  const checkbox = (html: string, key: string): string =>
+    html.match(new RegExp(`<input[^>]*data-match-setting="${key}"[^>]*>`))![0]
+
+  it('제목·알라이언스 선택칸·두 체크와 각 도움말이 있다', () => {
+    const html = matchHtml({})
+    expect(html).toContain(`>${ko.preferences.simulation.match}</h3>`)
+    expect(html).toContain(ko.preferences.simulation.alliance)
+    expect(html).toContain(ko.preferences.simulation.allianceHint)
+    expect(html).toContain(ko.preferences.simulation.matchScore)
+    expect(html).toContain(ko.preferences.simulation.matchScoreHint)
+    expect(html).toContain(ko.preferences.simulation.autoStopTeleop)
+    expect(html).toContain(ko.preferences.simulation.autoStopTeleopHint)
+  })
+
+  it('기본값: 빨강, 점수·경기 시계 켬, TeleOp 자동 정지 끔', () => {
+    const html = matchHtml({})
+    expect(html).toContain('<option value="red" selected="">빨강</option>')
+    expect(checkbox(html, 'matchScore')).toContain('checked=""')
+    expect(checkbox(html, 'autoStopTeleop')).not.toContain('checked=""')
+  })
+
+  it('설정 값을 그대로 보인다', () => {
+    const html = matchHtml({ alliance: 'blue', matchScore: false, autoStopTeleop: true })
+    expect(html).toContain('<option value="blue" selected="">파랑</option>')
+    expect(checkbox(html, 'matchScore')).not.toContain('checked=""')
+    expect(checkbox(html, 'autoStopTeleop')).toContain('checked=""')
   })
 })
 

@@ -6,6 +6,7 @@ import {
   type PlaySettings,
   type PlaySpeed
 } from '../../../shared/play'
+import type { Alliance } from '../../../shared/sim/seasons/fieldSpec'
 
 // 실행(Play)의 개인 설정. 모두 렌더러 localStorage에 둔다(프로젝트 파일·생성 코드와 관계없다).
 // localStorage는 테스트(Node)에 없거나 막혀 있을 수 있으므로 읽기·쓰기는 모두 try/catch로 감싼다.
@@ -29,10 +30,17 @@ export type HiveState = { red: HiveSide; blue: HiveSide }
 // 세계 설명으로만 간다.
 // gameElements(6a, 사용자 결정 11/13): 움직이는 경기 요소(공)를 켬(기본 켬). 렌더러 전용이고 메인에는 세계 설명 elements로만
 // 간다(끄면 elements 칸을 보내지 않는다). 환경 설정 › 시뮬레이션과 Field 인스펙터에서 바꾼다.
+// alliance·matchScore·autoStopTeleop(6d-1, 사용자 결정 2026-12-06: 로봇의 얼라이언스는 개인 실행 설정): 경기 관측기(점수·경기
+// 시계·규칙 알림)에 쓰는 로봇의 알라이언스(기본 빨강), 점수·경기 시계 켜기(기본 켬), TeleOp를 경기 끝(2:00)에 자동 STOP(기본
+// 끔, 예전 동작 그대로). 모두 렌더러 전용이고 메인에는 INIT의 PlayInitRequest.match로만 간다(runSettings는 다섯 키 그대로).
+// 환경 설정 › 시뮬레이션(알라이언스·점수·자동 정지)과 Field 인스펙터(알라이언스)에서 바꾼다.
 export type RendererPlaySettings = PlaySettings & {
   hiveState: HiveState
   sensorNoise: boolean
   gameElements: boolean
+  alliance: Alliance
+  matchScore: boolean
+  autoStopTeleop: boolean
 }
 
 export const DEFAULT_PLAY_SETTINGS: RendererPlaySettings = {
@@ -46,7 +54,11 @@ export const DEFAULT_PLAY_SETTINGS: RendererPlaySettings = {
   // 기본은 끔: 끄면 같은 입력에 같은 값(잡음 경로를 부르지 않는다)
   sensorNoise: false,
   // 기본은 켬(사용자 결정 11/13)
-  gameElements: true
+  gameElements: true,
+  // 기본은 빨강·켬·끔(6d-1)
+  alliance: 'red',
+  matchScore: true,
+  autoStopTeleop: false
 }
 
 // Hub 타이밍 오차의 상한(±50%). 이보다 크면 결과가 실제 허브와 너무 달라진다.
@@ -134,11 +146,17 @@ export function parsePlaySettings(value: unknown): RendererPlaySettings {
     // 참일 때만 켬(틀린 값은 끔)
     sensorNoise: saved.sensorNoise === true,
     // 거짓일 때만 끔(없거나 틀린 값은 기본 켬)
-    gameElements: saved.gameElements !== false
+    gameElements: saved.gameElements !== false,
+    // 6d-1: 이 키가 없던 예전 저장값은 기본값으로 읽는다(마이그레이션 없음). 파랑일 때만 파랑, 점수는 거짓일 때만 끔, 자동 정지는
+    // 참일 때만 켬
+    alliance: saved.alliance === 'blue' ? 'blue' : 'red',
+    matchScore: saved.matchScore !== false,
+    autoStopTeleop: saved.autoStopTeleop === true
   }
 }
 
-// 실행 요청(PlayInitRequest.settings)에 싣는 공유 설정 다섯 키(렌더러 전용 hiveState·sensorNoise·gameElements는 빼고)
+// 실행 요청(PlayInitRequest.settings)에 싣는 공유 설정 다섯 키(렌더러 전용 hiveState·sensorNoise·gameElements·alliance·
+// matchScore·autoStopTeleop은 빼고)
 export function runSettings(settings: PlaySettings): PlaySettings {
   return {
     speed: settings.speed,
@@ -233,7 +251,8 @@ export function saveConsolePrefs(
   writeJson(storage, CONSOLE_PREFS_KEY, prefs)
 }
 
-export const DOCK_TABS = ['console', 'telemetry', 'devices', 'config'] as const
+// 경기 탭(6d-1)은 다섯째다. 저장한 탭 이름이 이 목록에 없으면 콘솔로 읽는다
+export const DOCK_TABS = ['console', 'telemetry', 'devices', 'config', 'match'] as const
 export type DockTab = (typeof DOCK_TABS)[number]
 
 export function loadDockTab(storage: ReadStorage | null = browserStorage()): DockTab {

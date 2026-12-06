@@ -31,6 +31,13 @@ vi.hoisted(() => {
   Object.assign(globalThis, { localStorage: storage })
 })
 
+// 6d-1: Field 인스펙터의 '경기' 구역(알라이언스 선택칸)은 득점표가 있는 시즌에만 보인다. 이 파일의 선택칸 수·비활성 수 확인은
+// 그 구역이 없는 모양을 기준으로 하므로 시즌 데이터(득점표)와 관계없이 없는 것으로 고정한다(구역은 FieldMatchSection.test.tsx가 본다).
+vi.mock('../../play/matchOptions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../play/matchOptions')>()
+  return { ...actual, seasonHasScoring: vi.fn(() => false) }
+})
+
 // renderToStaticMarkup은 zustand의 서버 스냅숏(처음 상태 객체)을 읽는다(UsageSection.test.tsx와 같은 방법)
 type TestStore<T> = { getInitialState: () => T; setState: (patch: Partial<T>) => void }
 const restores: (() => void)[] = []
