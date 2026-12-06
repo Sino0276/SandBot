@@ -1391,6 +1391,8 @@ const ko = {
       '이 로봇의 얼라이언스가 낸 위반(G410 등)의 점수는 상대 얼라이언스의 "받은 페널티"로 들어가고 내 합계에는 들어가지 않습니다.',
     autonomousNote:
       'Autonomous OpMode 실행입니다. Table 10-2에서 CELL·FLOWER·Bottom NECTAR·GARDEN은 TELEOP 열에만 점수가 있어 개수만 보이고 0점입니다.',
+    noBalls:
+      '경기 요소(공)를 끄고 실행해 TIP·CELL·FLOWER·Bottom NECTAR·GARDEN은 세지 않습니다(LEAVE·PARK만 셉니다). 환경 설정 › 시뮬레이션이나 Field 인스펙터에서 켜세요(다음 INIT부터).',
     events: '사건',
     noEvents: '아직 사건이 없습니다.',
     help: '예상 점수입니다. 공식 판정은 사람이 합니다(CM 10.5). 해석이 갈리는 규칙(TIP·CELL의 득점 얼라이언스, FLOWER 득점 부피, "멈춤"의 기준 등)은 가정이고 docs/assumptions.md에 모아 두었습니다.',
@@ -1399,7 +1401,9 @@ const ko = {
       unavailable:
         '이 실행은 점수를 세지 않았습니다(필드 시즌에 득점표가 없거나 하드웨어가 있는 로봇이 없음). BIOBUZZ 시즌에서 로봇을 둔 프로젝트를 실행하면 보입니다.',
       off: '점수·경기 시계를 끄고 실행했습니다. 환경 설정 › 시뮬레이션 › 경기에서 켜세요(다음 INIT부터).',
-      waiting: '첫 경기 값을 기다리는 중입니다(START하면 경기 시계가 흐릅니다).'
+      waiting: '첫 경기 값을 기다리는 중입니다(START하면 경기 시계가 흐릅니다).',
+      noData:
+        '이 실행은 경기 값을 보내기 전에 끝났습니다(컴파일 오류이거나 INIT 도중에 멈췄을 수 있습니다). Console을 확인하세요.'
     }
   },
   hardware: {

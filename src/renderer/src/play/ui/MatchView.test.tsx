@@ -6,6 +6,7 @@ import type { OpModeFlavor, PlayMatchOptions } from '../../../../shared/play'
 import en from '../../i18n/locales/en'
 import ko from '../../i18n/locales/ko'
 import {
+  TELEOP_OPMODE,
   clockAt,
   finalEvent,
   foulEvent,
@@ -16,7 +17,7 @@ import {
 } from '../matchTestkit'
 import { EMPTY_MATCH, initialMatch, type MatchData } from '../matchState'
 import { DEFAULT_PLAY_SETTINGS } from '../playSettings'
-import { usePlayStore } from '../playStore'
+import { newRun, usePlayStore, type PlayRun } from '../playStore'
 import MatchView from './MatchView'
 
 // 경기 탭(6d-1, spec-6d1 §6): 단계·시계 줄, 예상 점수 표, 상대에게 준 점수, Autonomous 안내, 사건 목록, 빈 상태
@@ -47,9 +48,35 @@ const request = (patch: Partial<PlayMatchOptions> = {}): PlayMatchOptions => ({
   ...patch
 })
 
+// 이 조각의 실행(runId r1). 기본은 실행 중인 실행이고 patch로 끝낸 실행·경기 요소를 끈 실행을 만든다
+function runOf(patch: Partial<PlayRun> & { gameElements?: boolean } = {}): PlayRun {
+  const { gameElements, ...rest } = patch
+  return {
+    ...newRun({
+      runId: 'r1',
+      root: '/p',
+      opMode: TELEOP_OPMODE,
+      robotId: null,
+      configPath: null,
+      speed: 1,
+      paused: false,
+      field: {
+        season: 'biobuzz',
+        hiveTipped: [false, false],
+        ...(gameElements === undefined ? {} : { gameElements })
+      }
+    }),
+    ...rest
+  }
+}
+
 function show(
   patch: Partial<MatchData> = {},
-  options: { flavor?: OpModeFlavor; request?: PlayMatchOptions | null } = {}
+  options: {
+    flavor?: OpModeFlavor
+    request?: PlayMatchOptions | null
+    run?: PlayRun | null
+  } = {}
 ): string {
   const base = initialMatch({
     runId: 'r1',
@@ -59,7 +86,8 @@ function show(
   })
   Object.assign(initial, {
     match: { ...base, ...patch },
-    settings: DEFAULT_PLAY_SETTINGS
+    settings: DEFAULT_PLAY_SETTINGS,
+    run: options.run === undefined ? null : options.run
   })
   return renderToStaticMarkup(<MatchView />)
 }
@@ -117,6 +145,35 @@ describe('경기 탭 빈 상태', () => {
     const waiting = show()
     expect(waiting).toContain(ko.match.empty.waiting)
     expect(waiting).toContain('data-match-view="empty"')
+  })
+
+  it('켰는데 첫 값을 받기 전에 끝난 실행(컴파일 오류·INIT 취소)은 기다리는 중이 아니라 noData 안내다', () => {
+    const ended = runOf({ phase: 'finished' })
+    const html = show({}, { run: ended })
+    expect(html).toContain(esc(ko.match.empty.noData))
+    expect(html).not.toContain(esc(ko.match.empty.waiting))
+    expect(html).toContain('data-match-view="empty"')
+    // 영어도 같은 이유 키의 글자
+    expect(en.match.empty.noData.length).toBeGreaterThan(5)
+  })
+
+  it('noData는 요청이 점수를 켠 실행이고 시계를 한 번도 받지 못했을 때만이다', () => {
+    const ended = runOf({ phase: 'finished' })
+    // 아직 실행 중(또는 실행 상태를 모름)이면 계속 기다리는 중
+    expect(show({}, { run: runOf({ phase: 'running' }) })).toContain(esc(ko.match.empty.waiting))
+    expect(show({}, { run: runOf({ phase: 'init' }) })).toContain(esc(ko.match.empty.waiting))
+    expect(show({}, { run: null })).toContain(esc(ko.match.empty.waiting))
+    // 다른 실행의 끝은 이 조각과 관계없다
+    expect(show({}, { run: { ...ended, runId: 'other' } })).toContain(esc(ko.match.empty.waiting))
+    // 끈 실행·점수를 세지 않은 실행은 끝났어도 그 이유 그대로
+    expect(show({}, { request: request({ scoring: false }), run: ended })).toContain(
+      esc(ko.match.empty.off)
+    )
+    expect(show({}, { request: null, run: ended })).toContain(esc(ko.match.empty.unavailable))
+    // 시계가 있으면 끝난 실행도 데이터 표다(조각을 지우지 않아 늦은 final을 받을 수 있다)
+    const data = show({ clock: clockAt('ended', 120), score: SCORE }, { run: ended })
+    expect(data).toContain('data-match-view="data"')
+    expect(data).not.toContain(esc(ko.match.empty.noData))
   })
 
   it('시계만 있고 점수가 없으면(받다 만 상태) 데이터 표를 그리지 않는다', () => {
@@ -218,7 +275,11 @@ describe('경기 탭 데이터', () => {
 
   it('"상대에게 준 점수"는 상대 얼라이언스의 받은 페널티를 따로 보인다(내 합계와 섞지 않는다)', () => {
     expect(html).toContain('data-match="given"')
-    expect(html).toContain('이 로봇이 낸 위반으로 파랑 얼라이언스가 받은 점수: 40점')
+    expect(html).toContain(
+      esc(
+        ko.match.given.replace('{{alliance}}', ko.match.alliance.blue).replace('{{points}}', '40')
+      )
+    )
     expect(html).toContain(esc(ko.match.givenHint))
   })
 
@@ -244,6 +305,56 @@ describe('경기 탭 데이터', () => {
   it('TeleOp 실행에는 Autonomous 안내와 흐린 행이 없다', () => {
     expect(html).not.toContain('data-match="autonomousNote"')
     expect(html).not.toContain('is-teleop-only')
+  })
+})
+
+describe('경기 요소(공)를 끈 실행', () => {
+  const data = { clock: clockAt('teleop', 61.4), score: SCORE }
+  const rowClasses = (html: string): Record<string, string> =>
+    Object.fromEntries(
+      [...html.matchAll(/<tr(?: class="([^"]*)")? data-match-row="(\w+)"/g)].map((m) => [
+        m[2],
+        m[1] ?? ''
+      ])
+    )
+
+  it('점수를 세는 실행이 공을 끄고 실행했으면 안내 한 줄과 공이 필요한 행의 흐린 표시가 있다', () => {
+    const html = show(data, { run: runOf({ gameElements: false }) })
+    expect(html).toContain('data-match="noBalls"')
+    expect(html).toContain(esc(ko.match.noBalls))
+    const classes = rowClasses(html)
+    for (const key of ['tip', 'cell', 'flower', 'bottomNectar', 'garden'])
+      expect(classes[key], key).toContain('is-no-balls')
+    for (const key of ['leave', 'park', 'foul', 'total'])
+      expect(classes[key], key).not.toContain('is-no-balls')
+    // 표와 점수는 그대로 그린다
+    expect(cell(html, 'total.red')).toBe('<span class="match-points">64</span>')
+  })
+
+  it('공을 켜고 실행했거나(true·값 없음) 그 실행의 조각이 아니면 안내가 없다', () => {
+    for (const run of [runOf({ gameElements: true }), runOf(), null]) {
+      const html = show(data, { run })
+      expect(html).not.toContain('data-match="noBalls"')
+      expect(html).not.toContain('is-no-balls')
+    }
+    // 다른 실행의 설정이다
+    const other = show(data, { run: { ...runOf({ gameElements: false }), runId: 'other' } })
+    expect(other).not.toContain('data-match="noBalls"')
+  })
+
+  it('점수를 세지 않는 실행(요청 없음)은 안내하지 않는다', () => {
+    const html = show(data, { request: null, run: runOf({ gameElements: false }) })
+    expect(html).toContain('data-match-view="data"')
+    expect(html).not.toContain('data-match="noBalls"')
+  })
+
+  it('Autonomous 실행과 함께여도 두 안내가 모두 있고 영어로 바꾸면 영어 글자다', async () => {
+    const auto = show(data, { flavor: 'Autonomous', run: runOf({ gameElements: false }) })
+    expect(auto).toContain('data-match="autonomousNote"')
+    expect(auto).toContain('data-match="noBalls"')
+    await i18n.changeLanguage('en')
+    const en1 = show(data, { run: runOf({ gameElements: false }) })
+    expect(en1).toContain(esc(en.match.noBalls))
   })
 })
 

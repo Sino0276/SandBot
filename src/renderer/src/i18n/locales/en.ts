@@ -1390,6 +1390,8 @@ const en: Messages = {
       'Points for violations (G410 etc.) by this robot’s alliance go into the opposing alliance’s “Penalties received” and not into your total.',
     autonomousNote:
       'This is an Autonomous OpMode run. In Table 10-2, CELL, FLOWER, Bottom NECTAR and GARDEN score only in the TELEOP column, so only counts are shown and the points are 0.',
+    noBalls:
+      'The run started with game elements (balls) off, so TIP, CELL, FLOWER, Bottom NECTAR and GARDEN are not counted (only LEAVE and PARK are). Turn them on in Preferences › Simulation or in the Field inspector (from the next INIT).',
     events: 'Events',
     noEvents: 'No events yet.',
     help: 'This is an estimated score. Official judging is done by people (CM 10.5). Ambiguous rules (who scores TIP and CELL, the FLOWER scoring volume, what “at rest” means …) are assumptions collected in docs/assumptions.md.',
@@ -1398,7 +1400,9 @@ const en: Messages = {
       unavailable:
         'This run did not count score (the field season has no scoring table, or no robot with hardware). Run a project with a robot in the BIOBUZZ season to see it.',
       off: 'The run started with score and match clock off. Turn them on in Preferences › Simulation › Match (from the next INIT).',
-      waiting: 'Waiting for the first match values (the match clock runs after START).'
+      waiting: 'Waiting for the first match values (the match clock runs after START).',
+      noData:
+        'This run ended before it sent any match values (a compile error or a stop during INIT, for example). Check the Console.'
     }
   },
   hardware: {
