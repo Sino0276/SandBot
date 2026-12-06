@@ -92,7 +92,8 @@ describe('모양 확인', () => {
       isMatchScore({ ...broken, blue: { ...broken.blue, total: Number.POSITIVE_INFINITY } })
     ).toBe(false)
     expect(isMatchScore({ ...broken, red: { ...broken.red, leave: '5' } })).toBe(false)
-    const { park: _park, ...withoutPark } = broken.red
+    const withoutPark: Partial<typeof broken.red> = { ...broken.red }
+    delete withoutPark.park
     expect(isMatchScore({ ...broken, red: withoutPark })).toBe(false)
   })
 })
