@@ -7,6 +7,13 @@ import {
   type LibraryReason
 } from '../../../shared/libraries'
 import type { FinishReason, SimErrorKind } from '../../../shared/sidecarProtocol'
+import type {
+  Alliance,
+  MatchPenalty,
+  MatchPhase,
+  MatchRule,
+  MatchScore
+} from '../../../shared/sim/match/types'
 import type { FieldOverlap } from '../../../shared/sim/seasons/fieldGeometry'
 import type { SeasonId } from '../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../shared/sim/seasons/seasons'
@@ -94,6 +101,26 @@ export type ConsoleBody =
         | { kind: 'raw'; text: string }
       season: SeasonId
     }
+  // 경기 관측기(6d-1, spec-6d1 §3)의 사건. 점수는 모두 예상이다(공식 판정은 사람이 한다, CM 10.5). 단계 알림은 Console에
+  // 남기지 않는다(툴바 배지가 보인다). hive·credit은 그 얼라이언스, 글자는 그릴 때 번역한다.
+  // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 얼라이언스 [가정]), points는 그때 구간의 TIP 점수
+  | { type: 'matchTip'; hive: Alliance; phase: MatchPhase; points: number }
+  // 점수가 붙는 페널티(6d-1은 G410만): structure는 FLOWER 구조물(시즌에 없는 순번은 원래 글자), nectarColor는 들어간 NECTAR의
+  // 색(사건 params.color, 없거나 모르는 값이면 null이고 색 없이 "NECTAR"로 쓴다. 공 번호는 화면 어디에도 없다)
+  | {
+      type: 'matchFoul'
+      rule: MatchRule
+      penalty: MatchPenalty
+      credit: Alliance
+      points: number
+      structure: { kind: 'structure'; index: number } | { kind: 'raw'; text: string }
+      nectarColor: Alliance | null
+      season: SeasonId
+    }
+  // 점수 없는 규칙 알림(G407 CONTROL 근사): count는 로봇에 닿은 공 수 글자
+  | { type: 'matchRule'; rule: MatchRule; level: 'info' | 'warning'; count: string }
+  // 실행의 마지막 평가(정지 대기 뒤) 점수. alliance는 시뮬레이션한 로봇의 얼라이언스(모르면 null)
+  | { type: 'matchFinal'; score: MatchScore; alliance: Alliance | null }
 
 export type ConsoleEntry = ConsoleBody & {
   id: number
@@ -152,7 +179,13 @@ export function consoleLevel(
     case 'gradle':
     case 'linkWarnings':
     case 'collisionOverlap':
+    case 'matchFoul':
       return 'warning'
+    case 'matchTip':
+    case 'matchFinal':
+      return 'info'
+    case 'matchRule':
+      return body.level
   }
 }
 
@@ -213,8 +246,8 @@ function firstLine(text: string): string {
   return end < 0 ? text : text.slice(0, end)
 }
 
-// 항목의 머리 문장(번역한 머리말 + 원문)
-export function entryHeadline(entry: ConsoleEntry, t: TFunction): string {
+// 항목의 머리 문장(번역한 머리말 + 원문). 본문만 있으면 된다(경기 탭의 사건 목록이 같은 글자를 쓴다)
+export function entryHeadline(entry: ConsoleBody, t: TFunction): string {
   switch (entry.type) {
     case 'log':
       return entry.text
@@ -272,7 +305,88 @@ export function entryHeadline(entry: ConsoleEntry, t: TFunction): string {
         body: entry.body || t('collider.self.chassis'),
         target: collisionTargetText(entry, t)
       })
+    case 'matchTip':
+      return t('console.match.tip', {
+        hive: allianceHiveText(entry.hive, t),
+        phase: t(`match.phase.${entry.phase}`),
+        alliance: allianceText(entry.hive, t),
+        points: entry.points
+      })
+    case 'matchFoul':
+      return t(entry.rule === 'G410' ? 'console.match.foul.G410' : 'console.match.foul.other', {
+        rule: entry.rule,
+        penalty: t(`match.penalty.${entry.penalty}`),
+        structure: foulStructureText(entry, t),
+        nectar: foulNectarText(entry, t),
+        credit: allianceText(entry.credit, t),
+        points: entry.points
+      })
+    case 'matchRule':
+      return t(entry.rule === 'G407' ? 'console.match.rule.G407' : 'console.match.rule.other', {
+        rule: entry.rule,
+        count: entry.count
+      })
+    case 'matchFinal': {
+      const params = {
+        red: entry.score.red.total,
+        blue: entry.score.blue.total,
+        alliance: entry.alliance ? allianceText(entry.alliance, t) : ''
+      }
+      return entry.alliance
+        ? t('console.match.final', params)
+        : t('console.match.finalPlain', params)
+    }
   }
+}
+
+// 얼라이언스 이름(빨강·파랑)과 그 색 HIVE의 이름(field.hives.*)
+export function allianceText(alliance: Alliance, t: TFunction): string {
+  return alliance === 'red' ? t('match.alliance.red') : t('match.alliance.blue')
+}
+
+function allianceHiveText(alliance: Alliance, t: TFunction): string {
+  return alliance === 'red' ? t('field.hives.hiveRed') : t('field.hives.hiveBlue')
+}
+
+// G410 사건의 FLOWER 이름: 시즌의 구조물 이름(field/fieldLabels.ts), 풀지 못하면 원래 글자
+function foulStructureText(
+  entry: Extract<ConsoleBody, { type: 'matchFoul' }>,
+  t: TFunction
+): string {
+  const { structure } = entry
+  return structure.kind === 'structure'
+    ? overlapTargetLabel(resolveSeason(entry.season), [structure], t)
+    : structure.text
+}
+
+// G410 사건의 NECTAR 이름: 색을 알면 "빨강 NECTAR"·"파랑 NECTAR"(센서 값 줄의 공 이름과 같은 글자), 모르면 "NECTAR"
+function foulNectarText(entry: Extract<ConsoleBody, { type: 'matchFoul' }>, t: TFunction): string {
+  if (entry.nectarColor === 'red') return t('hardware.sensorReading.surfaces.balls.nectarRed')
+  if (entry.nectarColor === 'blue') return t('hardware.sensorReading.surfaces.balls.nectarBlue')
+  return 'NECTAR'
+}
+
+// 한 얼라이언스의 득점 내역 한 줄(Console 고른 항목 아래와 검색 글자)
+export function allianceScoreLine(alliance: Alliance, score: MatchScore, t: TFunction): string {
+  const own = score[alliance]
+  return t('console.match.finalLine', {
+    alliance: allianceText(alliance, t),
+    total: own.total,
+    leave: own.leave,
+    park: own.park,
+    tips: own.tipsAuto + own.tipsTeleop,
+    tipPoints: own.tipPoints,
+    cellCount: own.cellCount,
+    cellPoints: own.cellPoints,
+    flowersOwned: own.flowersOwned,
+    flowerCount: own.flowerCount,
+    flowerPoints: own.flowerPoints,
+    bottomNectar: own.bottomNectar,
+    bottomNectarPoints: own.bottomNectarPoints,
+    gardenCount: own.gardenCount,
+    gardenPoints: own.gardenPoints,
+    foulPoints: own.foulPoints
+  })
 }
 
 // 몸체 충돌 겹침 대상의 글자: 벽·구조물은 그 시즌의 이름(field/fieldLabels.ts), 바닥은 collider.target.floor, 몸체는 이름
@@ -396,6 +510,13 @@ export function entryDetailLines(entry: ConsoleEntry, t: TFunction): string[] {
         : [entryHeadline(entry, t)]
     case 'rrTuning':
       return [entryHeadline(entry, t), t('console.rrTuningHint')]
+    case 'matchFinal':
+      return [
+        entryHeadline(entry, t),
+        allianceScoreLine('red', entry.score, t),
+        allianceScoreLine('blue', entry.score, t),
+        t('console.match.estimateHint')
+      ]
     default:
       return [entryHeadline(entry, t)]
   }

@@ -8,6 +8,7 @@ import i18next from 'i18next'
 import en from '../i18n/locales/en'
 import ko from '../i18n/locales/ko'
 import { CONSOLE_LIMIT, entryHeadline } from './consoleModel'
+import { EMPTY_MATCH } from './matchState'
 import { DEFAULT_CONSOLE_PREFS, DEFAULT_PLAY_SETTINGS } from './playSettings'
 import {
   applyPlayEvent,
@@ -69,6 +70,7 @@ function data(patch: Partial<PlayData> = {}): PlayData {
     dash: null,
     dashOverlay: null,
     dashConfig: null,
+    match: EMPTY_MATCH,
     ...patch
   }
 }

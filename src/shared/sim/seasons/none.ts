@@ -39,5 +39,7 @@ export const NONE_FIELD: FieldSpec = deepFreeze<FieldSpec>({
   startKeepOut: [],
   startPresets: [],
   // 경기 요소 없음(6a: 공은 시즌 데이터가 있을 때만)
-  elements: null
+  elements: null,
+  // 득점표 없음(6d-1: 점수·경기 시계는 시즌 데이터가 있을 때만)
+  scoring: null
 })

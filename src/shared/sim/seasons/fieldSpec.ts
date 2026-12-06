@@ -269,6 +269,44 @@ export type FieldElements = {
   layout: FieldElementPlacement[]
 }
 
+// ---- 득점표(6d-1, spec-6d1 §1.3): 경기 구간·점수·페널티·FLOWER 득점 부피. 값은 모두 공식 출처(CM Table 10-2·10-4, 10.1·10.4)
+// 이거나 [가정]이고 숫자마다 출처를 주석에 단다. 없는 시즌('none')은 점수를 세지 않는다 ----
+export type FieldScoring = {
+  // 초(CM 10.1·10.4): AUTO 30, 전환 8, TELEOP 120
+  periods: { auto: number; transition: number; teleop: number }
+  // TELEOP 시계 기준 남은 시간이 이 값 이하면 마지막 구간이다(G410·G426, CM 9.11)
+  finalSeconds: number
+  // MATCH 점수(Table 10-2)
+  points: {
+    leave: number
+    parkAuto: number
+    parkTeleop: number
+    tipAuto: number
+    tipTeleop: number
+    cell: number
+    flower: number
+    bottomNectar: number
+    garden: number
+  }
+  // 페널티가 상대에게 주는 점수(Table 10-4)
+  fouls: { minor: number; major: number }
+  // FLOWER 득점 부피(CM 10.5.2 "위 고리와 가운데 고리 사이"): 축은 FLOWER 구조물마다 부품에서 읽고, 높이·반지름은 여기서
+  // 정한다 [가정: 공식 치수(CAD Reference 10-4)는 Onshape 로그인이 필요해 읽지 못했다]
+  flowerVolume: { zLow: number; zHigh: number; radius: number }
+  // 위로 향한 CELL 안(CM 10.5.1 "CELL에 남은 공"): HIVE 몸체 틀(pivot 기준, 팔 방향 +x_b)의 오각형 단면 공간. 두 CELL은 몸체 틀의
+  // x = ±(xBack..xMouth)에 있다(biobuzz.ts CELL_* 상수와 같은 값, 6b 트레이 부품과 같은 CAD 값) [가정: 공 중심이 이 공간 안이면 든 것]
+  cellCavity: {
+    xBack: number
+    xMouth: number
+    yHalf: number
+    zFloor: number
+    zApex: number
+    roofSlope: number
+  }
+  // LEAVE: 외곽과 둘레 벽의 간격이 이 값(m)보다 크면 벽에서 떨어졌다 [가정: 접촉 허용 오차 수치 없음]
+  leaveClearance: number
+}
+
 export type FieldSpec = {
   season: SeasonId
   // 벽 라벨(i18n field.walls.<값>). 'none'은 null(라벨 없음)
@@ -308,6 +346,8 @@ export type FieldSpec = {
   // 움직이는 경기 요소(6a). 없는 시즌('none')은 null. 다시 넣는 자리는 loadingZone 구역에서 만든다(elements/spawn.ts
   // reentrySlots)
   elements: FieldElements | null
+  // 득점표(6d-1). 없거나 null이면 점수를 세지 않는다
+  scoring?: FieldScoring | null
 }
 
 // 깊게 얼린 같은 값(시즌 모듈 상수). 시험이 바꾼 판이 필요하면 얕은 복사를 쓴다(spec-4ab §1.3).
@@ -606,6 +646,7 @@ export function checkFieldSpec(spec: FieldSpec): string[] {
   })
 
   if (spec.elements) checkElements(spec, spec.elements, errors)
+  checkScoring(spec, errors)
 
   // 대칭(Rz(π), 형상으로 비교)
   spec.structures.forEach((s, i) => {
@@ -678,6 +719,51 @@ export function checkFieldSpec(spec: FieldSpec): string[] {
     if (!found) errors.push(`startPresets[${i}]: no Rz(pi) counterpart`)
   })
   return errors
+}
+
+// 득점표(6d-1, spec-6d1 §1.2): 구간·점수·부피·공간의 모양. 득점표는 경기 요소와 함께만 있다(둘 다 있거나 둘 다 없다: 공이 없는 시즌은
+// 점수를 세지 않는다). 부품이 있는 FLOWER 구조물은 위 고리 부품(flowerRingTop)이 하나 이상이고 모두 같은 (x, y) 중심이어야 한다:
+// 그 중심이 FLOWER 축이다(관측기가 거기서 읽는다. 부품이 없는 FLOWER는 봉투 상자 중심이 축이다) [결정: 명세는 "정확히 하나"라 했지만
+// 6b 데이터는 위 고리를 로봇용 볼록 기둥 하나와 공용 22.5° 조각 16개로 갈라 같은 이름 17개를 둔다. 같은 축 중심이면 읽는 값이 하나다]
+function checkScoring(spec: FieldSpec, errors: string[]): void {
+  const scoring = spec.scoring ?? null
+  if ((scoring === null) !== (spec.elements === null))
+    errors.push(`scoring: ${scoring === null ? 'missing' : 'present'} without matching elements`)
+  if (scoring === null) return
+  const { periods, finalSeconds, points, fouls, flowerVolume, cellCavity, leaveClearance } = scoring
+  if (!(isPositive(periods.auto) && isPositive(periods.transition) && isPositive(periods.teleop)))
+    errors.push('scoring.periods: not positive')
+  if (!(Number.isFinite(finalSeconds) && finalSeconds > 0 && finalSeconds < periods.teleop))
+    errors.push('scoring.finalSeconds: not in (0, periods.teleop)')
+  for (const [name, value] of Object.entries({ ...points, ...fouls }))
+    if (!(Number.isFinite(value) && value >= 0)) errors.push(`scoring.points: ${name}`)
+  if (!(Number.isFinite(flowerVolume.zLow) && flowerVolume.zLow < flowerVolume.zHigh))
+    errors.push('scoring.flowerVolume: z not ordered')
+  if (!isPositive(flowerVolume.radius)) errors.push('scoring.flowerVolume: radius')
+  const c = cellCavity
+  if (!(
+    Number.isFinite(c.xBack) &&
+    c.xBack > 0 &&
+    c.xBack < c.xMouth &&
+    isPositive(c.yHalf) &&
+    c.zFloor < c.zApex &&
+    isPositive(c.roofSlope)
+  ))
+    errors.push('scoring.cellCavity: not ordered')
+  if (!(Number.isFinite(leaveClearance) && leaveClearance >= 0))
+    errors.push('scoring.leaveClearance')
+  // PARK(자기 LOADING ZONE)·GARDEN 점수가 기대는 구역: 얼라이언스마다 정확히 하나(빠지거나 겹치면 점수가 조용히 0이거나 엉뚱한 쪽이 된다)
+  for (const key of ['loadingZone', 'garden'] as const)
+    for (const alliance of ['red', 'blue'] as const)
+      if (spec.zones.filter((z) => z.key === key && z.alliance === alliance).length !== 1)
+        errors.push(`scoring: needs exactly one ${key} zone for ${alliance}`)
+  spec.structures.forEach((s, i) => {
+    if (s.key !== 'flower' || s.carrier !== 'field' || s.parts === undefined) return
+    const rings = s.parts.filter((part) => part.key === 'flowerRingTop')
+    const axis = rings[0]?.shape.center
+    if (!axis || !rings.every((r) => r.shape.center.x === axis.x && r.shape.center.y === axis.y))
+      errors.push(`structures[${i}]: scoring needs a flowerRingTop axis`)
+  })
 }
 
 // 경기 요소 배치 허용(m): 벽·서로·바닥에 닿게 놓은 공은 반올림만큼만 겹친다

@@ -11,6 +11,8 @@ import type {
   TelemetryFrame
 } from './sidecarProtocol'
 import type { LibraryProgress, LibraryReason, LibraryReport } from './libraries'
+import type { MatchClock, MatchEvent, MatchScore } from './sim/match/types'
+import type { Alliance } from './sim/seasons/fieldSpec'
 import type { SimElementState, SimHiveState, SimPose, WorldSpec } from './sim/worldSpec'
 
 // ---- OpMode 목록 ----
@@ -174,6 +176,14 @@ export const MAX_BATTERY_VOLTAGE = 14.5
 
 export const AUTONOMOUS_SECONDS = 30
 
+// 경기 관측기(6d-1) 설정. 렌더러의 개인 실행 설정에서 온다(프로젝트·세계 설명에 넣지 않는다). 없으면 점수를 세지 않는다.
+// alliance: 시뮬레이션하는 로봇의 얼라이언스, scoring: 점수·경기 시계 켜기, stopTeleopAtEnd: TeleOp를 2:00(경기 끝)에 자동 정지
+export type PlayMatchOptions = {
+  alliance: Alliance
+  scoring: boolean
+  stopTeleopAtEnd: boolean
+}
+
 export type PlayInitRequest = {
   // 렌더러가 정하는 실행 id. 이벤트를 이 실행의 것인지 가리는 데 쓴다.
   runId: string
@@ -186,6 +196,8 @@ export type PlayInitRequest = {
   // 만들 수 없거나 configPath가 null이면 null. 메인이 디스크 파일의 해시와 비교해 다르면 configStale로 알린다.
   configHash: string | null
   settings: PlaySettings
+  // 경기 관측기 설정(6d-1). 없으면 점수를 세지 않는다(예전 요청과 같다)
+  match?: PlayMatchOptions
   // 시뮬레이터의 세계(src/shared/sim/worldSpec.ts). 로봇이 없으면 null(센서는 사이드카 기본값).
   world: WorldSpec | null
 }
@@ -352,6 +364,21 @@ export type PlayEvent =
       hiveTips?: number[]
       final?: SimElementState[]
       finalHives?: SimHiveState[]
+    }
+  // 경기 관측기(6d-1, spec-6d1 §3)의 경기 시계·점수·사건. 점수·시계가 바뀔 때(최대 약 10 Hz, `MATCH_INTERVAL_MS` 100 ms)와 사건이 있을 때, 일시 정지·
+  // Step·끝에 바로 보낸다. events는 마지막으로 보낸 뒤 쌓인 사건 전부(append-only, 빠뜨리지 않는다: 한 번만 나가는
+  // simNotice로 못 나르는 반복되는 벌점을 나른다). final은 실행이 끝나 정지 대기까지 마친 마지막 평가 한 번. 점수를 세지
+  // 않는 실행에는 오지 않는다(없는 이벤트 = 예전과 같은 바이트)
+  | {
+      type: 'match'
+      runId: string
+      tNanos: number
+      clock: MatchClock
+      score: MatchScore
+      events: MatchEvent[]
+      // 실행이 끝났고(STOP 적용) 정지 대기(최대 10초 가상 시간) 중이다. 렌더러는 이 동안 "판정 중"을 보인다(6d-1 spec §5.3)
+      judging?: boolean
+      final?: boolean
     }
   // 시뮬레이터 안내(Console 경고 한 줄, 같은 code·params는 실행마다 한 번). code는 렌더러가 번역한다.
   | {

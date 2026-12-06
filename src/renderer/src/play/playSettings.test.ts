@@ -15,6 +15,8 @@ import {
   CONSOLE_PREFS_KEY,
   DEFAULT_CONSOLE_PREFS,
   DEFAULT_PLAY_SETTINGS,
+  DOCK_TAB_KEY,
+  DOCK_TABS,
   loadConsolePrefs,
   loadDockTab,
   loadLastOpMode,
@@ -25,7 +27,8 @@ import {
   saveConsolePrefs,
   saveDockTab,
   saveLastOpMode,
-  savePlaySettings
+  savePlaySettings,
+  type RendererPlaySettings
 } from './playSettings'
 
 function memoryStorage(): Storage {
@@ -68,10 +71,100 @@ describe('실행 설정(localStorage)', () => {
       batteryVoltage: 13,
       hiveState: { red: 'tipped' as const, blue: 'start' as const },
       sensorNoise: true,
-      gameElements: false
+      gameElements: false,
+      alliance: 'blue' as const,
+      matchScore: false,
+      autoStopTeleop: true
     }
     savePlaySettings(settings, storage)
     expect(loadPlaySettings(storage)).toEqual(settings)
+  })
+
+  // 6d-1: 경기 관측기 설정은 렌더러 전용 개인 설정이다(INIT의 PlayInitRequest.match로만 간다)
+  describe('경기 설정(6d-1)', () => {
+    it('기본은 빨강·점수 켬·TeleOp 자동 정지 끔', () => {
+      expect(DEFAULT_PLAY_SETTINGS.alliance).toBe('red')
+      expect(DEFAULT_PLAY_SETTINGS.matchScore).toBe(true)
+      expect(DEFAULT_PLAY_SETTINGS.autoStopTeleop).toBe(false)
+      const parsed = parsePlaySettings({})
+      expect(parsed.alliance).toBe('red')
+      expect(parsed.matchScore).toBe(true)
+      expect(parsed.autoStopTeleop).toBe(false)
+      expect(parsePlaySettings(null)).toEqual(DEFAULT_PLAY_SETTINGS)
+    })
+
+    it('파랑일 때만 파랑, 거짓일 때만 점수 끔, 참일 때만 자동 정지 켬(틀린 값은 기본값)', () => {
+      expect(parsePlaySettings({ alliance: 'blue' }).alliance).toBe('blue')
+      expect(parsePlaySettings({ matchScore: false }).matchScore).toBe(false)
+      expect(parsePlaySettings({ autoStopTeleop: true }).autoStopTeleop).toBe(true)
+      for (const wrong of ['Blue', 'purple', 1, null, {}, []])
+        expect(parsePlaySettings({ alliance: wrong }).alliance).toBe('red')
+      for (const wrong of ['false', 0, null, {}, []])
+        expect(parsePlaySettings({ matchScore: wrong }).matchScore).toBe(true)
+      for (const wrong of ['true', 1, null, {}, []])
+        expect(parsePlaySettings({ autoStopTeleop: wrong }).autoStopTeleop).toBe(false)
+    })
+
+    // 이 키들이 없던 예전 저장 객체는 기본값으로 읽고(마이그레이션 없음), 다른 항목은 그대로 읽는다. 다시 저장하면 새 키가 든다
+    it('경기 키가 없는 예전 저장값은 기본값으로 읽고 다른 항목은 지킨다', () => {
+      const storage = memoryStorage()
+      storage.setItem(
+        PLAY_SETTINGS_KEY,
+        JSON.stringify({
+          speed: 2,
+          jitter: 0.05,
+          seed: 7,
+          autoStopAutonomous: false,
+          batteryVoltage: 13,
+          hiveState: { red: 'tipped', blue: 'start' },
+          sensorNoise: true,
+          gameElements: false
+        })
+      )
+      const loaded = loadPlaySettings(storage)
+      expect(loaded).toEqual({
+        speed: 2,
+        jitter: 0.05,
+        seed: 7,
+        autoStopAutonomous: false,
+        batteryVoltage: 13,
+        hiveState: { red: 'tipped', blue: 'start' },
+        sensorNoise: true,
+        gameElements: false,
+        alliance: 'red',
+        matchScore: true,
+        autoStopTeleop: false
+      })
+      savePlaySettings({ ...loaded, alliance: 'blue' }, storage)
+      expect(JSON.parse(storage.getItem(PLAY_SETTINGS_KEY)!)).toMatchObject({
+        alliance: 'blue',
+        matchScore: true,
+        autoStopTeleop: false,
+        seed: 7
+      })
+    })
+
+    it('실행 요청 설정(runSettings)에는 넣지 않는다', () => {
+      const settings: RendererPlaySettings = {
+        ...DEFAULT_PLAY_SETTINGS,
+        alliance: 'blue',
+        matchScore: false,
+        autoStopTeleop: true
+      }
+      const sent = runSettings(settings)
+      expect(Object.keys(sent).sort()).toEqual(
+        ['autoStopAutonomous', 'batteryVoltage', 'jitter', 'seed', 'speed'].sort()
+      )
+    })
+
+    it('경기 탭은 아래 패널의 다섯째 탭이고 저장한 탭 이름을 읽는다', () => {
+      expect(DOCK_TABS).toEqual(['console', 'telemetry', 'devices', 'config', 'match'])
+      const storage = memoryStorage()
+      saveDockTab('match', storage)
+      expect(loadDockTab(storage)).toBe('match')
+      storage.setItem(DOCK_TAB_KEY, JSON.stringify('nonexistent'))
+      expect(loadDockTab(storage)).toBe('console')
+    })
   })
 
   it('깨진 값·맞지 않는 항목은 기본값으로(항목마다)', () => {
