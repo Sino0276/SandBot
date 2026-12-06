@@ -752,6 +752,11 @@ function checkScoring(spec: FieldSpec, errors: string[]): void {
     errors.push('scoring.cellCavity: not ordered')
   if (!(Number.isFinite(leaveClearance) && leaveClearance >= 0))
     errors.push('scoring.leaveClearance')
+  // PARK(자기 LOADING ZONE)·GARDEN 점수가 기대는 구역: 얼라이언스마다 정확히 하나(빠지거나 겹치면 점수가 조용히 0이거나 엉뚱한 쪽이 된다)
+  for (const key of ['loadingZone', 'garden'] as const)
+    for (const alliance of ['red', 'blue'] as const)
+      if (spec.zones.filter((z) => z.key === key && z.alliance === alliance).length !== 1)
+        errors.push(`scoring: needs exactly one ${key} zone for ${alliance}`)
   spec.structures.forEach((s, i) => {
     if (s.key !== 'flower' || s.carrier !== 'field' || s.parts === undefined) return
     const rings = s.parts.filter((part) => part.key === 'flowerRingTop')

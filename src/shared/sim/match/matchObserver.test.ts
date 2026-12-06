@@ -170,6 +170,38 @@ describe('경기 시계와 구간(§3.1)', () => {
     }
   })
 
+  it('STOP 뒤 정지 대기 동안 시계 표시는 STOP 시각에 멈춘다(사건·final은 실제 시각)', () => {
+    const obs = makeObserver('teleop')
+    at(obs, 0, 0)
+    at(obs, 50, 0)
+    obs.stop(sec(50), sec(0), makeView())
+    expect(obs.clock()).toEqual({
+      phase: 'ended',
+      seconds: 50,
+      periodRemaining: null,
+      finalMinute: false
+    })
+    // 정지 대기에서 시간이 61 s까지 흘러도 표시는 그대로고 "마지막 1분"이 새로 켜지지 않는다
+    for (const t of [52, 58, 61]) at(obs, t, 0)
+    expect(obs.clock()).toEqual({
+      phase: 'ended',
+      seconds: 50,
+      periodRemaining: null,
+      finalMinute: false
+    })
+    obs.drainEvents()
+    obs.finish(sec(61), sec(0), makeView())
+    const final = obs.drainEvents().find((e) => e.kind === 'final')
+    expect(final).toMatchObject({ kind: 'final', seconds: 61 })
+    // 마지막 1분 안에서 멈췄으면 finalMinute는 켜진 채 멈춘다
+    const late = makeObserver('teleop')
+    at(late, 0, 0)
+    at(late, 70, 0)
+    late.stop(sec(70), sec(0), makeView())
+    at(late, 75, 0)
+    expect(late.clock()).toMatchObject({ seconds: 70, finalMinute: true })
+  })
+
   it('START 전에 stop하면 점수 없이 ended만 된다', () => {
     const obs = makeObserver('teleop')
     at(obs, 0, null, { pose: PARK_POSE })
@@ -707,7 +739,7 @@ describe('G410(§3.4)', () => {
         offender: 'red',
         credit: 'blue',
         points: 20,
-        params: { structure: '11', nectar: '0' }
+        params: { structure: '11', nectar: '0', color: 'red' }
       }
     ])
   })
@@ -1024,5 +1056,44 @@ describe('사건 목록과 마지막 평가(§3.5)', () => {
       return JSON.stringify(out)
     }
     expect(run()).toBe(run())
+  })
+})
+
+describe('비유한 입력(방어)', () => {
+  it('좌표가 NaN인 공은 어느 CELL에도 들지 않는다', () => {
+    const obs = makeObserver('teleop')
+    const start = BIOBUZZ.hives[0].startAngle
+    at(obs, 0, 0, {
+      hives: [
+        { key: 'hiveRed', angle: start },
+        { key: 'hiveBlue', angle: -start }
+      ],
+      balls: [
+        { kind: 'pollen', x: NaN, y: NaN, z: NaN },
+        { kind: 'nectarRed', x: Infinity, y: 0, z: 0.1 }
+      ]
+    })
+    expect(obs.score().red.cellCount).toBe(0)
+    expect(obs.score().blue.cellCount).toBe(0)
+    expect(obs.score().red.total).toBe(0)
+    expect(obs.score().blue.total).toBe(0)
+  })
+
+  it('HIVE 각이 비유한이면 그 CELL은 세지 않는다', () => {
+    const obs = makeObserver('teleop')
+    at(obs, 0, 0, {
+      hives: [{ key: 'hiveRed', angle: NaN }],
+      balls: [{ kind: 'nectarRed', x: 0, y: 0, z: 0.3 }]
+    })
+    expect(obs.score().red.cellCount).toBe(0)
+  })
+
+  it('닿은 공 수가 비유한이면 CONTROL 알림이 없다', () => {
+    for (const bad of [NaN, Infinity]) {
+      const obs = makeObserver('teleop')
+      at(obs, 0, 0, { robotTouching: bad })
+      at(obs, 5, 0, { robotTouching: bad })
+      expect(obs.drainEvents().filter((e) => e.kind === 'rule')).toEqual([])
+    }
   })
 })

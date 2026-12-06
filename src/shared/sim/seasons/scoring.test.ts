@@ -184,6 +184,26 @@ describe('checkFieldSpec: 틀린 득점표를 잡는다', () => {
       expect(errors.some((e) => e.includes(expected))).toBe(true)
     })
 
+  it('LOADING ZONE·GARDEN은 얼라이언스마다 정확히 하나여야 한다(빠지거나 겹치면 PARK·GARDEN 점수가 틀린다)', () => {
+    const dropped = (key: string, alliance: string): FieldSpec => ({
+      ...BIOBUZZ,
+      zones: BIOBUZZ.zones.filter((z) => !(z.key === key && z.alliance === alliance))
+    })
+    const doubled = (key: string, alliance: string): FieldSpec => ({
+      ...BIOBUZZ,
+      zones: [
+        ...BIOBUZZ.zones,
+        BIOBUZZ.zones.find((z) => z.key === key && z.alliance === alliance)!
+      ]
+    })
+    for (const key of ['loadingZone', 'garden'])
+      for (const alliance of ['red', 'blue']) {
+        const expected = `scoring: needs exactly one ${key} zone for ${alliance}`
+        expect(errorsOf(dropped(key, alliance))).toContain(expected)
+        expect(errorsOf(doubled(key, alliance))).toContain(expected)
+      }
+  })
+
   it('FLOWER 구조물에 위 고리 부품이 없거나 중심이 어긋나면 오류다', () => {
     const flowerAt = BIOBUZZ.structures.findIndex((s) => s.key === 'flower')
     const withParts = (

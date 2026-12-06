@@ -89,7 +89,8 @@ import type {
 // 입력은 열째의 것(입력, 자세, 하중, 알림, 공·HIVE 상태)에 틱마다 정지 대기 `atRest()`·로봇에 닿은 공 수·TeleOp 관측기와 Autonomous
 // 관측기(둘 다 START t = 0, 빨강)의 경기 시계·점수·사건, 마지막에 Autonomous는 30 s 전에 stop해 확정하고 둘 다 finish한 사건(final)을
 // 더한다. 관측기·접근자는 월드를 읽기만 하므로(차분 시험이 대조한다) 앞의 열한 해시는 6d-1이 바꾸지 않는다. 열두째는 열째와 같은
-// libm(HIVE 중력 토크의 Math.sin, 접촉 반올림)에 기대고 관측기는 사칙연산·sqrt·비교만 써서 새 libm을 넣지 않는다: Node·Electron을
+// libm(HIVE 중력 토크의 Math.sin, 접촉 반올림)에 기대고, 관측기도 로봇 요의 Math.cos·sin(LEAVE·PARK의 외곽 회전)과 HIVE 각의
+// Math.cos·sin(CELL 공간 틀)을 쓴다. 월드가 이미 쓰는 같은 함수라 새 함수는 없고 나머지는 사칙연산·sqrt·비교다: Node·Electron을
 // 올릴 때 다시 볼 해시가 하나 늘었다(그 함수 값이 바뀌지 않으면 열째와 같이 그대로다). 6d-1 A가 잰 값이다.
 //
 // 해시는 물리 계산이 쓰는 Math.sin·exp 등의 결과에 기대고, V8은 이것을 fdlibm 이식으로 플랫폼과 관계없이 같게 낸다. Node를
@@ -1463,7 +1464,7 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
     expect(park.world[park.world.length - 1].pose.y).toBeGreaterThan(
       -resolveSeason('biobuzz').perimeter.innerHalf + HALF + 0.05
     )
-    expect(hash).toBe('fbc12d15702c63b27aea10bda9dff6f1393c19105d8fd76f31741317d93bc1f0')
+    expect(hash).toBe('ef9e04b324b44dd5d8dd67b64aed05e315f50807877fd7e57a961b5294032041')
   }, 240_000)
 
   it('바퀴·관절 없음', () => {

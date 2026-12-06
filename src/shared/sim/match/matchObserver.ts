@@ -110,6 +110,9 @@ export class MatchObserver {
   // 마지막 관측의 로봇 상태(요의 cos·sin은 한 번만 잰다)
   private cosYaw = 1
   private sinYaw = 0
+  // STOP이 적용된 틱의 경기 시간(ns). STOP 뒤 정지 대기 동안 시계 표시(seconds·finalMinute)는 이 값에 멈춘다. 사건의 seconds와
+  // final은 실제로 흐른 시간 그대로다(정지 대기 중의 TIP·반칙은 그때의 시각이다)
+  private stopElapsed = 0
 
   // field: 얼린 FieldSpec(시즌), spec: 세계 설명(로봇 외곽 footprint), options: 알라이언스·OpMode 종류
   constructor(field: FieldSpec, spec: WorldSpec, options: MatchOptions) {
@@ -188,11 +191,13 @@ export class MatchObserver {
       else if (this.phase === 'transition') end = auto + transition
       else if (this.phase === 'teleop') end = teleop
     }
+    // 시계는 STOP 틱에서 멈춘다(정지 대기 동안 숫자가 더 가거나 "마지막 1분"이 새로 켜지지 않게)
+    const shown = this.stopped ? this.stopElapsed : this.elapsed
     return {
       phase: this.phase,
-      seconds: this.elapsed / NANOS,
-      periodRemaining: end < 0 ? null : (end * NANOS - this.elapsed) / NANOS,
-      finalMinute: !this.autonomous && this.elapsed >= (teleop - scoring.finalSeconds) * NANOS
+      seconds: shown / NANOS,
+      periodRemaining: end < 0 ? null : (end * NANOS - shown) / NANOS,
+      finalMinute: !this.autonomous && shown >= (teleop - scoring.finalSeconds) * NANOS
     }
   }
 
@@ -277,6 +282,7 @@ export class MatchObserver {
         this.assessPark(pose, scoring)
     }
     if (stopping) {
+      this.stopElapsed = this.elapsed
       this.stopped = true
       this.setPhase(tNanos, 'ended')
     }
@@ -336,6 +342,8 @@ export class MatchObserver {
       return
     }
     const n = balls.count
+    // 공 수는 한 실행 동안 바뀌지 않는다(6d-1: ElementWorld.count는 생성 때 정해진다). 6d-2의 사람 선수 NECTAR처럼 공이 늘면
+    // 공 번호가 안정(덧붙이기만)이어야 하고, 그때는 이 초기화 대신 앞 기억을 늘려 옮긴다
     if (this.prevIn.length !== n) {
       this.prevIn = new Uint8Array(n)
       this.charged = new Uint8Array(n)
@@ -396,7 +404,7 @@ export class MatchObserver {
           this.charged[i] === 0
         ) {
           this.charged[i] = 1
-          this.chargeG410(tNanos, this.flowers[now].structure, i, scoring)
+          this.chargeG410(tNanos, this.flowers[now].structure, i, kinds[i], scoring)
         }
         this.prevIn[i] = inside
       }
@@ -416,6 +424,7 @@ export class MatchObserver {
     tNanos: number,
     structure: number,
     nectar: number,
+    kind: string,
     scoring: FieldScoring
   ): void {
     // 위반한 쪽은 시뮬레이션하는 로봇의 알라이언스다 [가정: 로봇 하나라 부피로 들어온 NECTAR는 그 로봇 탓이다]. 점수는 상대 몫
@@ -430,13 +439,22 @@ export class MatchObserver {
       offender: this.own,
       credit,
       points: scoring.fouls.major,
-      params: { structure: String(structure), nectar: String(nectar) }
+      // color: 그 NECTAR의 색(사람이 어느 공인지 알아보는 길. 공 번호는 화면 어디에도 없다)
+      params: {
+        structure: String(structure),
+        nectar: String(nectar),
+        color: kind === 'nectarRed' ? 'red' : 'blue'
+      }
     })
   }
 
   // G407: 로봇에 닿은 공이 문턱 이상인 상태가 오래 이어지면 한 에피소드마다 알림 하나(점수 없음)
   private detectControl(tNanos: number, view: MatchView, running: boolean): void {
-    if (!running || view.robotTouching < CONTROL_MIN_BALLS) {
+    // 비유한 값은 닿지 않은 것으로 본다(양수 검사)
+    if (
+      !running ||
+      !(Number.isFinite(view.robotTouching) && view.robotTouching >= CONTROL_MIN_BALLS)
+    ) {
       this.touchSince = -1
       this.touchReported = false
       return
@@ -618,7 +636,7 @@ export class MatchObserver {
     for (let k = 0; k < hives.length; k++) {
       const hive = hives[k]
       const angle = hive.angle
-      if (angle === 0) continue
+      if (angle === 0 || !Number.isFinite(angle)) continue
       const pivot = this.pivotOf(hive.key)
       if (pivot === null) continue
       const side = angle > 0 ? -1 : 1
@@ -629,13 +647,14 @@ export class MatchObserver {
         if ((flags[i] & ELEMENT_FLAG_OUT) !== 0) continue
         const dy = centers[3 * i + 1] - pivot.y
         const ay = Math.abs(dy)
-        if (ay > cavity.yHalf) continue
+        // 안쪽 검사는 모두 양수 검사다(비유한 좌표의 공은 어느 CELL에도 들지 않는다)
+        if (!(ay <= cavity.yHalf)) continue
         const dx = centers[3 * i] - pivot.x
         const dz = centers[3 * i + 2] - pivot.z
         const xb = side * (c * dx - s * dz)
-        if (xb < cavity.xBack || xb > cavity.xMouth) continue
+        if (!(xb >= cavity.xBack && xb <= cavity.xMouth)) continue
         const zb = s * dx + c * dz
-        if (zb < cavity.zFloor || zb > cavity.zApex - cavity.roofSlope * ay) continue
+        if (!(zb >= cavity.zFloor && zb <= cavity.zApex - cavity.roofSlope * ay)) continue
         this.cell[credit]++
       }
     }
