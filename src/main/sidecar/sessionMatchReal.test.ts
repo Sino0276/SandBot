@@ -39,7 +39,10 @@ const BEFORE_TIP_TICKS = 300 // 1.5 s: 넘어가기 전에 멈춘다(TIP은 정�
 // 세션은 틱마다 world.step 뒤 observe(그 틱 시각, START 전이면 null)를 부르고, START가 실린 틱은 START 시각을 알고 한 번 더
 // 부르고, STOP이 실린 틱에 stop을 한 번 부른다. 끝나면 settle 틱 하나와 atRest까지(최대 10 s)의 틱을 더 돌려 관측하고 마지막에
 // finish를 부른다(마지막 관측 시각으로).
-function handDriven(run: MatchRunResult): { events: MatchEvent[]; score: MatchScore } {
+function handDriven(
+  run: MatchRunResult,
+  options: { singleStart?: boolean } = {}
+): { events: MatchEvent[]; score: MatchScore } {
   const { world, spec } = tipWorld()
   const observer = new MatchObserver(BIOBUZZ, spec, {
     alliance: 'red',
@@ -56,8 +59,10 @@ function handDriven(run: MatchRunResult): { events: MatchEvent[]; score: MatchSc
   }
   for (let k = 0; k <= run.lastTick; k++) {
     world.step(k * TICK, {})
-    observe(k, k > run.startTick)
-    if (k === run.startTick) observe(k, true)
+    // START가 실린 틱: 세션은 START 시각을 모르는 채 한 번, START 시각을 알고 같은 시각으로 한 번 더 관측한다
+    if (k === run.startTick && options.singleStart) observe(k, true)
+    else observe(k, k > run.startTick)
+    if (k === run.startTick && !options.singleStart) observe(k, true)
     if (k === stopTick) observer.stop(k * TICK, start, world.matchView())
     collected.push(...observer.drainEvents())
   }
@@ -200,6 +205,17 @@ describe('I2: 진짜 세션 + PhysicsWorld + MatchObserver, TeleOp', () => {
       expect(JSON.stringify(run.observer!.score())).toBe(JSON.stringify(hand.score))
       expect(JSON.stringify(matchesOf(run.events).at(-1)!.score)).toBe(JSON.stringify(hand.score))
     }
+  }, 120_000)
+
+  it('START 틱의 이중 관측(START 시각을 모르는 채 한 번, 알고 한 번)은 한 번만 관측한 것과 이벤트·점수가 같다(같은 tNanos의 반복이 사건을 두 번 만들지 않는다)', () => {
+    const { world, spec } = tipWorld()
+    const run = driveMatchRun({ world, spec, match: ON, runTicks: AFTER_TIP_TICKS })
+    const double = handDriven(run)
+    const single = handDriven(run, { singleStart: true })
+    expect(JSON.stringify(single.events)).toBe(JSON.stringify(double.events))
+    expect(JSON.stringify(single.score)).toBe(JSON.stringify(double.score))
+    // START 때 사건이 겹치지 않는다: teleop 단계 사건은 정확히 하나
+    expect(double.events.filter((e) => e.kind === 'phase' && e.phase === 'teleop')).toHaveLength(1)
   }, 120_000)
 
   it('같은 입력으로 두 번 돌리면 match 이벤트 흐름이 바이트까지 같다(결정성)', () => {
