@@ -12,6 +12,7 @@ import {
   buildRunRequest,
   isBinaryNameOf,
   javaArgs,
+  parseMatchOptions,
   prepareRun,
   readSidecarFiles,
   simFirstFolder,
@@ -126,6 +127,45 @@ describe('validateRequest', () => {
     for (const input of bad) {
       const result = validateRequest(input)
       expect(result).toMatchObject({ ok: false, code: 'notAllowed' })
+    }
+  })
+
+  it('경기 관측기 설정(6d-1)은 얼라이언스와 두 boolean뿐이고 없으면 키가 없다', () => {
+    const match = { alliance: 'blue', scoring: true, stopTeleopAtEnd: false } as const
+    expect(valid(request({ match }))).toMatchObject({ match })
+    expect(
+      valid(request({ match: { alliance: 'red', scoring: false, stopTeleopAtEnd: true } }))
+    ).toMatchObject({ match: { alliance: 'red', scoring: false, stopTeleopAtEnd: true } })
+    // 없으면 결과에도 키가 없다(예전 요청과 같은 모양)
+    expect('match' in valid(request())).toBe(false)
+    expect('match' in valid(request({ match: undefined }))).toBe(false)
+    expect(parseMatchOptions(match)).toEqual(match)
+    // 모르는 키는 받지 않고, 키가 빠져도 받지 않는다
+    const bad: unknown[] = [
+      null,
+      'red',
+      7,
+      [],
+      { ...match, extra: 1 },
+      { alliance: 'blue', scoring: true },
+      { alliance: 'blue', stopTeleopAtEnd: false },
+      { scoring: true, stopTeleopAtEnd: false },
+      { ...match, alliance: 'green' },
+      { ...match, alliance: 'RED' },
+      { ...match, alliance: 0 },
+      { ...match, scoring: 1 },
+      { ...match, scoring: 'true' },
+      { ...match, stopTeleopAtEnd: null },
+      { ...match, stopTeleopAtEnd: undefined },
+      Object.assign(Object.create({ alliance: 'red' }), { scoring: true, stopTeleopAtEnd: true })
+    ]
+    for (const value of bad) {
+      expect(parseMatchOptions(value)).toBeNull()
+      expect(validateRequest(request({ match: value as never }))).toMatchObject({
+        ok: false,
+        code: 'notAllowed',
+        detail: 'invalid request: match'
+      })
     }
   })
 
