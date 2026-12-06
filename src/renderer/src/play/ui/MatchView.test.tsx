@@ -430,7 +430,7 @@ describe('영어와 긴 글자', () => {
     const html = show({
       clock: clockAt('teleop', 70),
       score: SCORE,
-      events: [foulEvent({ params: { structure: '11', nectar: 'N'.repeat(300) } })]
+      events: [foulEvent({ params: { structure: 'N'.repeat(300), color: 'blue' } })]
     })
     expect(html).toContain('N'.repeat(300))
     expect(html.match(/<li /g)).toHaveLength(1)

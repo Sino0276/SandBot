@@ -146,6 +146,11 @@ function structureTarget(
   return { kind: 'raw', text: raw }
 }
 
+// G410 사건 params.color(들어간 NECTAR의 색): 빨강·파랑만 받고 빠졌거나 모르는 글자면 null
+function nectarColorOf(text: string | undefined): Alliance | null {
+  return text === 'red' || text === 'blue' ? text : null
+}
+
 // 사건 하나의 Console 본문. 단계 알림(phase)은 툴바 배지가 보이므로 Console에 남기지 않는다(null)
 export function matchEventBody(
   event: MatchEvent,
@@ -164,7 +169,7 @@ export function matchEventBody(
         credit: event.credit,
         points: event.points,
         structure: structureTarget(context.season, event.params.structure),
-        nectar: event.params.nectar ?? '',
+        nectarColor: nectarColorOf(event.params.color),
         season: context.season
       }
     case 'rule':

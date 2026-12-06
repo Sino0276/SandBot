@@ -120,7 +120,7 @@ describe('matchEventBody', () => {
       credit: 'blue',
       points: 20,
       structure: { kind: 'structure', index: 11 },
-      nectar: '3',
+      nectarColor: 'red',
       season: 'biobuzz'
     })
     expect(matchEventBody(ruleEvent(), context)).toEqual({
@@ -160,10 +160,22 @@ describe('matchEventBody', () => {
     ).toEqual({ kind: 'raw', text: '11' })
   })
 
+  it('G410의 NECTAR 색은 params.color(빨강·파랑)만 받고 빠졌거나 모르는 값이면 null이다', () => {
+    const colorOf = (params: Record<string, string>): unknown =>
+      (matchEventBody(foulEvent({ params }), context) as { nectarColor: unknown }).nectarColor
+    expect(colorOf({ structure: '11', nectar: '3', color: 'red' })).toBe('red')
+    expect(colorOf({ structure: '11', nectar: '3', color: 'blue' })).toBe('blue')
+    // 색이 없는 예전 스트림·모르는 값은 색 없이(공 번호는 쓰지 않는다)
+    expect(colorOf({ structure: '11', nectar: '3' })).toBeNull()
+    expect(colorOf({ structure: '11', nectar: '3', color: 'green' })).toBeNull()
+    expect(colorOf({ structure: '11', color: 'RED' })).toBeNull()
+    expect(colorOf({ structure: '11', color: '' })).toBeNull()
+  })
+
   it('빠진 params는 빈 글자이고 로봇의 얼라이언스를 모르면 final도 null을 담는다', () => {
     expect(
       matchEventBody(foulEvent({ params: {} }), { alliance: null, season: 'biobuzz' })
-    ).toMatchObject({ nectar: '' })
+    ).toMatchObject({ nectarColor: null })
     expect(matchEventBody(ruleEvent({ params: {} }), context)).toMatchObject({ count: '' })
     expect(matchEventBody(finalEvent(), { alliance: null, season: 'none' })).toMatchObject({
       alliance: null

@@ -107,16 +107,19 @@ describe('점수가 붙는 위반(foul, G410)', () => {
     expect(consoleLevel(entry)).toBe('warning')
   })
 
-  it('규칙·NECTAR 번호·FLOWER 이름·페널티·받는 얼라이언스·점수를 보인다', () => {
+  it('규칙·NECTAR 색·FLOWER 이름·페널티·받는 얼라이언스·점수를 보인다', () => {
     const korean = entryHeadline(entry, t)
     expect(korean).toContain('G410 (예상)')
-    expect(korean).toContain('NECTAR 3')
+    expect(korean).toContain('빨강 NECTAR이(가)')
+    // 공 번호는 화면에 없다
+    expect(korean).not.toContain('NECTAR 3')
     expect(korean).toContain('FLOWER의 득점 부피')
     expect(korean).toContain('MAJOR FOUL')
     expect(korean).toContain('파랑 얼라이언스에 +20점')
     const english = entryHeadline(entry, tEn)
     expect(english).toContain('G410 (estimate)')
-    expect(english).toContain('NECTAR 3')
+    expect(english).toContain('Red NECTAR entered')
+    expect(english).not.toContain('NECTAR 3')
     expect(english).toContain('scoring volume of')
     expect(english).toContain('MAJOR FOUL')
     expect(english).toContain('Blue alliance +20')
@@ -136,11 +139,43 @@ describe('점수가 붙는 위반(foul, G410)', () => {
 
   it('시즌이 모르는 구조물 번호·글자는 원래 글자를 보인다(이름을 찾다 멈추지 않는다)', () => {
     const raw = entryOf(
-      matchEventBody(foulEvent({ params: { structure: 'zone-7', nectar: '9' } }), context)
+      matchEventBody(
+        foulEvent({ params: { structure: 'zone-7', nectar: '9', color: 'blue' } }),
+        context
+      )
     )
     expect(entryHeadline(raw, t)).toContain('zone-7의 득점 부피')
     const missing = entryOf(matchEventBody(foulEvent({ params: {} }), context))
-    expect(entryHeadline(missing, t)).toContain('NECTAR 이(가)')
+    expect(entryHeadline(missing, t)).toContain('NECTAR이(가)')
+  })
+
+  it('NECTAR 색(params.color)에 따라 "빨강 NECTAR"·"파랑 NECTAR"로 어느 NECTAR인지 말한다', () => {
+    const blue = entryOf(
+      matchEventBody(
+        foulEvent({ params: { structure: '11', nectar: '3', color: 'blue' } }),
+        context
+      )
+    )
+    expect(entryHeadline(blue, t)).toContain('파랑 NECTAR이(가)')
+    expect(entryHeadline(blue, tEn)).toContain('Blue NECTAR entered')
+    expect(entryHeadline(blue, t)).not.toContain('빨강 NECTAR')
+  })
+
+  it('색이 빠졌거나 모르는 값이면 색 없이 "NECTAR"로 쓴다(공 번호는 쓰지 않는다)', () => {
+    const variants: Record<string, string>[] = [
+      { structure: '11', nectar: '3' },
+      { structure: '11', nectar: '3', color: 'green' },
+      { structure: '11', nectar: '3', color: '' }
+    ]
+    for (const params of variants) {
+      const entry = entryOf(matchEventBody(foulEvent({ params }), context))
+      const korean = entryHeadline(entry, t)
+      expect(korean).toContain('G410 (예상): NECTAR이(가) 경기')
+      expect(korean).not.toContain('빨강 NECTAR')
+      expect(korean).not.toContain('파랑 NECTAR')
+      expect(korean).not.toContain('NECTAR 3')
+      expect(entryHeadline(entry, tEn)).toContain('G410 (estimate): NECTAR entered')
+    }
   })
 
   it('G410이 아닌 규칙은 일반 문구를 쓴다', () => {
@@ -151,7 +186,7 @@ describe('점수가 붙는 위반(foul, G410)', () => {
       credit: 'blue',
       points: 5,
       structure: { kind: 'raw', text: '' },
-      nectar: '',
+      nectarColor: null,
       season: 'biobuzz'
     })
     expect(entryHeadline(other, t)).toBe('G407 (예상): MINOR FOUL, 파랑 얼라이언스에 +5점')

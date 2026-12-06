@@ -276,6 +276,14 @@ describe('I3: 진짜 세션의 match 이벤트 → playStore → 화면', () => 
     const foulText = entryHeadline(matchBodies[0], t as never)
     expect(foulText).toContain('G410')
     expect(foulText).toContain('20')
+    // 진짜 관측기의 사건 params.color가 "빨강/파랑 NECTAR"로 번역된다(공 번호는 쓰지 않는다)
+    const foulEvent = events
+      .filter(isMatch)
+      .flatMap((e) => e.events)
+      .find((e) => e.kind === 'foul')!
+    const color = (foulEvent as { params: Record<string, string> }).params.color
+    expect(['red', 'blue']).toContain(color)
+    expect(foulText).toContain(color === 'red' ? '빨강 NECTAR' : '파랑 NECTAR')
     const tipText = entryHeadline(matchBodies[1], t as never)
     expect(tipText).toContain('20')
   }, 60_000)

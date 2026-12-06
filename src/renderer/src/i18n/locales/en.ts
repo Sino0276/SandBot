@@ -886,7 +886,7 @@ const en: Messages = {
     match: {
       tip: '{{hive}} tipped ({{phase}}): {{alliance}} alliance +{{points}} (estimate)',
       foul: {
-        G410: 'G410 (estimate): NECTAR {{nectar}} entered the scoring volume of {{structure}} before the last minute of the match → {{penalty}}, {{credit}} alliance +{{points}}',
+        G410: 'G410 (estimate): {{nectar}} entered the scoring volume of {{structure}} before the last minute of the match → {{penalty}}, {{credit}} alliance +{{points}}',
         other: '{{rule}} (estimate): {{penalty}}, {{credit}} alliance +{{points}}'
       },
       rule: {

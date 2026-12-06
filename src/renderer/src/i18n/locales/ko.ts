@@ -900,7 +900,7 @@ const ko = {
     match: {
       tip: '{{hive}} 넘어감 ({{phase}}): {{alliance}} 얼라이언스 +{{points}}점 (예상)',
       foul: {
-        G410: 'G410 (예상): NECTAR {{nectar}}이(가) 경기 마지막 1분 전에 {{structure}}의 득점 부피로 들어갔습니다 → {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점',
+        G410: 'G410 (예상): {{nectar}}이(가) 경기 마지막 1분 전에 {{structure}}의 득점 부피로 들어갔습니다 → {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점',
         other: '{{rule}} (예상): {{penalty}}, {{credit}} 얼라이언스에 +{{points}}점'
       },
       rule: {

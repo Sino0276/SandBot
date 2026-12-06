@@ -105,7 +105,8 @@ export type ConsoleBody =
   // 남기지 않는다(툴바 배지가 보인다). hive·credit은 그 얼라이언스, 글자는 그릴 때 번역한다.
   // HIVE가 넘어감: hive는 그 HIVE의 색(= 점수를 받는 얼라이언스 [가정]), points는 그때 구간의 TIP 점수
   | { type: 'matchTip'; hive: Alliance; phase: MatchPhase; points: number }
-  // 점수가 붙는 페널티(6d-1은 G410만): structure는 FLOWER 구조물(시즌에 없는 순번은 원래 글자), nectar는 공 번호 글자
+  // 점수가 붙는 페널티(6d-1은 G410만): structure는 FLOWER 구조물(시즌에 없는 순번은 원래 글자), nectarColor는 들어간 NECTAR의
+  // 색(사건 params.color, 없거나 모르는 값이면 null이고 색 없이 "NECTAR"로 쓴다. 공 번호는 화면 어디에도 없다)
   | {
       type: 'matchFoul'
       rule: MatchRule
@@ -113,7 +114,7 @@ export type ConsoleBody =
       credit: Alliance
       points: number
       structure: { kind: 'structure'; index: number } | { kind: 'raw'; text: string }
-      nectar: string
+      nectarColor: Alliance | null
       season: SeasonId
     }
   // 점수 없는 규칙 알림(G407 CONTROL 근사): count는 로봇에 닿은 공 수 글자
@@ -316,7 +317,7 @@ export function entryHeadline(entry: ConsoleBody, t: TFunction): string {
         rule: entry.rule,
         penalty: t(`match.penalty.${entry.penalty}`),
         structure: foulStructureText(entry, t),
-        nectar: entry.nectar,
+        nectar: foulNectarText(entry, t),
         credit: allianceText(entry.credit, t),
         points: entry.points
       })
@@ -356,6 +357,13 @@ function foulStructureText(
   return structure.kind === 'structure'
     ? overlapTargetLabel(resolveSeason(entry.season), [structure], t)
     : structure.text
+}
+
+// G410 사건의 NECTAR 이름: 색을 알면 "빨강 NECTAR"·"파랑 NECTAR"(센서 값 줄의 공 이름과 같은 글자), 모르면 "NECTAR"
+function foulNectarText(entry: Extract<ConsoleBody, { type: 'matchFoul' }>, t: TFunction): string {
+  if (entry.nectarColor === 'red') return t('hardware.sensorReading.surfaces.balls.nectarRed')
+  if (entry.nectarColor === 'blue') return t('hardware.sensorReading.surfaces.balls.nectarBlue')
+  return 'NECTAR'
 }
 
 // 한 얼라이언스의 득점 내역 한 줄(Console 고른 항목 아래와 검색 글자)

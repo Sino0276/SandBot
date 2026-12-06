@@ -78,7 +78,7 @@ export const foulEvent = (patch: Partial<FoulEvent> = {}): FoulEvent => ({
   offender: 'red',
   credit: 'blue',
   points: 20,
-  params: { structure: '11', nectar: '3' },
+  params: { structure: '11', nectar: '3', color: 'red' },
   ...patch
 })
 
