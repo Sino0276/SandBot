@@ -395,6 +395,19 @@ function applyAll(state: PlayData, ...events: Parameters<typeof applyPlayEvent>[
   )
 }
 
+// 끝(finished) 이벤트(렌더러가 만든 것과 같은 모양)
+const finishedEvent = (
+  reason: 'returned' | 'crashed' = 'returned',
+  tNanos = 130_000_000_000
+): Extract<Parameters<typeof applyPlayEvent>[1], { type: 'finished' }> => ({
+  type: 'finished',
+  runId: 'r1',
+  reason,
+  tNanos,
+  detail: '',
+  preselectTeleOp: ''
+})
+
 describe('playStore match 이벤트', () => {
   it('다른 실행(runId)·실행이 없을 때의 이벤트는 버린다', () => {
     const state = playData()
@@ -469,23 +482,11 @@ describe('playStore match 이벤트', () => {
     expect(byPhase.match.score).toBe(judgingMatch.match.score)
     expect(byPhase.match.clock).toBe(judgingMatch.match.clock)
     // phase finished 없이 finished 이벤트만 와도(렌더러가 만든 finished 포함) 끝낸다
-    const byFinished = applyAll(judgingMatch, {
-      type: 'finished',
-      runId: 'r1',
-      reason: 'crashed',
-      tNanos: 130_000_000_000,
-      detail: ''
-    })
+    const byFinished = applyAll(judgingMatch, finishedEvent('crashed'))
     expect(byFinished.match.judging).toBe(false)
     expect(byFinished.match.final).toBe(false)
     // 두 이벤트가 이어 와도 두 번째는 같은 조각을 그대로 둔다
-    const both = applyAll(byPhase, {
-      type: 'finished',
-      runId: 'r1',
-      reason: 'crashed',
-      tNanos: 130_000_000_000,
-      detail: ''
-    })
+    const both = applyAll(byPhase, finishedEvent('crashed'))
     expect(both.match).toBe(byPhase.match)
     // 끝난 뒤에 늦은 final이 와도 받는다
     const late = applyAll(
@@ -497,13 +498,7 @@ describe('playStore match 이벤트', () => {
   })
 
   it('판정 중이 아닌 조각이나 다른 실행의 조각은 phase finished·finished가 건드리지 않는다', () => {
-    const finish = {
-      type: 'finished',
-      runId: 'r1',
-      reason: 'completed',
-      tNanos: 5,
-      detail: ''
-    } as const
+    const finish = finishedEvent('returned', 5)
     const idle = playData()
     expect(
       applyPlayEvent(idle, { type: 'phase', runId: 'r1', phase: 'finished' })
