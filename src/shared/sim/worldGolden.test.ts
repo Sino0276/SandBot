@@ -84,7 +84,8 @@ import type {
 // 열한째의 입력은 여섯째·일곱째와 같은 센서·웹캠 모델의 cos·sin·acos·atan·pow·log에 기대므로 Node·Electron을 올릴 때 다시 볼 해시가
 // 하나 늘었다(그 함수 값이 바뀌지 않으면 셋 다 그대로다). 6c A가 잰 값이다.
 //
-// 열두째는 6d-1의 경기 관측기 기준이다(열째의 BIOBUZZ HIVE 넘어감 장면에 FLOWER <1>(9) 위 입구로 떨어뜨린 NECTAR 하나를 더한다).
+// 열두째는 6d-1의 경기 관측기 기준이다(두 장면의 해시를 이은 것: 열째의 BIOBUZZ HIVE 넘어감 장면에 FLOWER <1>(9) 위 입구로 떨어뜨린
+// NECTAR 하나를 더한 것, 그리고 빨강 벽에서 떠나 LOADING ZONE에 걸쳐 서는 메카넘 로봇의 LEAVE·PARK 장면).
 // 입력은 열째의 것(입력, 자세, 하중, 알림, 공·HIVE 상태)에 틱마다 정지 대기 `atRest()`·로봇에 닿은 공 수·TeleOp 관측기와 Autonomous
 // 관측기(둘 다 START t = 0, 빨강)의 경기 시계·점수·사건, 마지막에 Autonomous는 30 s 전에 stop해 확정하고 둘 다 finish한 사건(final)을
 // 더한다. 관측기·접근자는 월드를 읽기만 하므로(차분 시험이 대조한다) 앞의 열한 해시는 6d-1이 바꾸지 않는다. 열두째는 열째와 같은
@@ -962,7 +963,6 @@ function ballSensors(): Scenario {
   }
 }
 
-// 시나리오가 덮으려는 것을 실제로 지나가는지(해시만으로는 시나리오가 아무 일도 하지 않아도 통과한다)
 // (12) 6d-1 경기 관측기: (10)의 장면(빨강 HIVE의 위로 향한 CELL에 3N+3P를 던져 한 번 넘어가 쏟아지고, 인테이크가 FLOWER <3>(11)의
 // 맨 아래 POLLEN을 꺼내고, 웹캠이 RED AUDIENCE를 본다)에 FLOWER <1>(9) 위 입구로 떨어뜨린 NECTAR 하나를 더한다. NECTAR는 0.17 s쯤
 // FLOWER의 득점 부피로 들어와 G410 반칙이 되고 그 FLOWER의 소유와 Bottom NECTAR가 된다. GARDEN 공 여덟(알라이언스마다 넷)은 시작
@@ -972,6 +972,32 @@ function matchScene(): Scenario {
   const base = hiveTip()
   const initial = [...(base.options?.elements?.initial ?? []), ball('nectarRed', NECTAR_DROP)]
   return { ...base, options: { elements: { initial } } }
+}
+
+// (12) 둘째 장면: 빨강 벽에 붙어 시작한 메카넘 로봇(LOADING ZONE 안, +Y를 봄)이 0.8 s 앞으로 가 벽에서 떠나 구역 위 변에 외곽이 걸친 채 선다
+// (LEAVE는 벽에서 떨어졌고 PARK는 구역과 겹침). GARDEN 공은 시작 배치 그대로다
+function parkScene(): Scenario {
+  const start = {
+    x: -0.9,
+    y: -resolveSeason('biobuzz').perimeter.innerHalf + HALF,
+    yaw: Math.PI / 2
+  }
+  const base = robotSpec({ start }, { field: { season: 'biobuzz', hiveTipped: [false, false] } })
+  const chassis: SimCollider = {
+    kind: 'box',
+    center: { x: 0, y: 0, z: 0.1 },
+    rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    half: { x: HALF, y: HALF, z: 0.1 },
+    friction: 0.4
+  }
+  const spec: WorldSpec = {
+    ...base,
+    robot: { ...base.robot, start, colliders: [chassis] },
+    elements: { groups: ['garden'], preloads: [] }
+  }
+  const out = (k: number): Outputs =>
+    outputs(k * TICK < 800_000_000 ? mecanum(0.3, 0, 0) : mecanum(0, 0, 0))
+  return { spec, ticks: 240, time: evenly, out }
 }
 
 type MatchTrace = {
@@ -1065,6 +1091,7 @@ function traceMatch(s: Scenario): MatchTrace {
   return { world: ticks, hives, teleop, auto, teleopEvents, autoEvents, rest, touching, hash }
 }
 
+// 시나리오가 덮으려는 것을 실제로 지나가는지(해시만으로는 시나리오가 아무 일도 하지 않아도 통과한다)
 const seen = (ticks: Tick[], device: string, key: string, value: unknown): boolean =>
   ticks.some((t) => t.input[device]?.[key] === value)
 const notified = (ticks: Tick[], code: string): boolean =>
@@ -1374,9 +1401,14 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
   }, 120_000)
 
   it('6d-1 경기 관측기(BIOBUZZ HIVE 넘어감 + FLOWER에 떨어뜨린 NECTAR, TeleOp·Autonomous 관측기, 같은 프로세스에서 두 번 바이트가 같다)', () => {
-    const first = traceMatch(matchScene())
-    const run = traceMatch(matchScene())
-    expect(run.hash).toBe(first.hash)
+    const first = [traceMatch(matchScene()), traceMatch(parkScene())]
+    const second = [traceMatch(matchScene()), traceMatch(parkScene())]
+    expect(second.map((t) => t.hash)).toEqual(first.map((t) => t.hash))
+    const run = second[0]
+    const park = second[1]
+    const hash = createHash('sha256')
+      .update(second.map((t) => t.hash).join('\n'))
+      .digest('hex')
     const { teleop, auto, teleopEvents, autoEvents, rest, touching } = run
     // HIVE가 한 번 넘어가 TIP이 한 번씩 센다(TeleOp 열과 AUTO 열)
     const tips = (events: MatchEvent[]): MatchEvent[] => events.filter((e) => e.kind === 'tip')
@@ -1421,7 +1453,17 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
     expect(rest[0]).toBe(false)
     expect(rest[rest.length - 1]).toBe(false)
     expect(Math.max(...touching)).toBeLessThan(5)
-    expect(run.hash).toBe('4d1dc2033300f0a043bb3849dcef409e987ff649d53d1bd8d7ec1a2a2cb05f64')
+    // 둘째 장면: 벽에서 떠나 구역에 걸친 로봇. Autonomous는 30 s 전에 stop해 LEAVE 3 + PARK 5, TeleOp은 PARK 5만(LEAVE는 AUTO 열)
+    const parkAuto = park.auto.score()
+    const parkTeleop = park.teleop.score()
+    expect(parkAuto.red).toMatchObject({ leave: 3, park: 5, total: 8 })
+    expect(parkTeleop.red).toMatchObject({ leave: 0, park: 5 })
+    expect(parkTeleop.red.gardenCount).toBe(4)
+    expect(parkTeleop.blue.gardenCount).toBe(4)
+    expect(park.world[park.world.length - 1].pose.y).toBeGreaterThan(
+      -resolveSeason('biobuzz').perimeter.innerHalf + HALF + 0.05
+    )
+    expect(hash).toBe('fbc12d15702c63b27aea10bda9dff6f1393c19105d8fd76f31741317d93bc1f0')
   }, 240_000)
 
   it('바퀴·관절 없음', () => {
