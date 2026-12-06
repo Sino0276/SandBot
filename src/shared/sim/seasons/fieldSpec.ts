@@ -269,6 +269,44 @@ export type FieldElements = {
   layout: FieldElementPlacement[]
 }
 
+// ---- 득점표(6d-1, spec-6d1 §1.3): 경기 구간·점수·페널티·FLOWER 득점 부피. 값은 모두 공식 출처(CM Table 10-2·10-4, 10.1·10.4)
+// 이거나 [가정]이고 숫자마다 출처를 주석에 단다. 없는 시즌('none')은 점수를 세지 않는다 ----
+export type FieldScoring = {
+  // 초(CM 10.1·10.4): AUTO 30, 전환 8, TELEOP 120
+  periods: { auto: number; transition: number; teleop: number }
+  // TELEOP 시계 기준 남은 시간이 이 값 이하면 마지막 구간이다(G410·G426, CM 9.11)
+  finalSeconds: number
+  // MATCH 점수(Table 10-2)
+  points: {
+    leave: number
+    parkAuto: number
+    parkTeleop: number
+    tipAuto: number
+    tipTeleop: number
+    cell: number
+    flower: number
+    bottomNectar: number
+    garden: number
+  }
+  // 페널티가 상대에게 주는 점수(Table 10-4)
+  fouls: { minor: number; major: number }
+  // FLOWER 득점 부피(CM 10.5.2 "위 고리와 가운데 고리 사이"): 축은 FLOWER 구조물마다 부품에서 읽고, 높이·반지름은 여기서
+  // 정한다 [가정: 공식 치수(CAD Reference 10-4)는 Onshape 로그인이 필요해 읽지 못했다]
+  flowerVolume: { zLow: number; zHigh: number; radius: number }
+  // 위로 향한 CELL 안(CM 10.5.1 "CELL에 남은 공"): HIVE 몸체 틀(pivot 기준, 팔 방향 +x_b)의 오각형 단면 공간. 두 CELL은 몸체 틀의
+  // x = ±(xBack..xMouth)에 있다(biobuzz.ts CELL_* 상수와 같은 값, 6b 트레이 부품과 같은 CAD 값) [가정: 공 중심이 이 공간 안이면 든 것]
+  cellCavity: {
+    xBack: number
+    xMouth: number
+    yHalf: number
+    zFloor: number
+    zApex: number
+    roofSlope: number
+  }
+  // LEAVE: 외곽과 둘레 벽의 간격이 이 값(m)보다 크면 벽에서 떨어졌다 [가정: 접촉 허용 오차 수치 없음]
+  leaveClearance: number
+}
+
 export type FieldSpec = {
   season: SeasonId
   // 벽 라벨(i18n field.walls.<값>). 'none'은 null(라벨 없음)
@@ -308,6 +346,8 @@ export type FieldSpec = {
   // 움직이는 경기 요소(6a). 없는 시즌('none')은 null. 다시 넣는 자리는 loadingZone 구역에서 만든다(elements/spawn.ts
   // reentrySlots)
   elements: FieldElements | null
+  // 득점표(6d-1). 없거나 null이면 점수를 세지 않는다
+  scoring?: FieldScoring | null
 }
 
 // 깊게 얼린 같은 값(시즌 모듈 상수). 시험이 바꾼 판이 필요하면 얕은 복사를 쓴다(spec-4ab §1.3).

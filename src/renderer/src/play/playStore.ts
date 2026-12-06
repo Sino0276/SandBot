@@ -736,6 +736,9 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
     // 다른 공을 움직이지 않게) 받는다. HIVE 수(6b)는 메인 session.takeGame처럼 이 실행의 첫 상태로 정하고 다른 수의 상태는
     // 받지 않는다. 끝난 실행·떼어 놓은 실행은 받지 않고, 늦게 온 이전 상태로 되돌아가지 않는다. final(끝 상태)은 공 수가 같을 때
     // lastRunElements로 둔다
+    // 경기 관측기(6d-1)의 시계·점수·사건: 계약 단계에서는 상태를 바꾸지 않는다(6d-1 C가 별도 조각으로 반영한다)
+    case 'match':
+      return {}
     case 'gameState': {
       const elements = run.elements
       if (run.phase === 'finished' || run.detached || !elements) return {}

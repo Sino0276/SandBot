@@ -26,6 +26,7 @@ import {
 import { BodyCollision, bodyCollisionNeeded } from './bodyCollision'
 import { ElementWorld, type ElementWorldOptions } from './elements/elementWorld'
 import type { GameState } from './elements/gameState'
+import type { MatchView } from './match/types'
 import {
   isBlockingNormal,
   ROLLER_RESISTANCE,
@@ -500,6 +501,16 @@ export class PhysicsWorld {
   // 움직이는 HIVE의 상태(6b, FieldSpec.hives 순서, 6d 이어 가기·시험). 경기 요소가 없거나 움직이는 HIVE가 없으면 null
   hiveSnapshot(): SimHiveState[] | null {
     return this.elements ? this.elements.hiveSnapshot() : null
+  }
+
+  // 경기 관측기(6d-1)용 읽기 전용 상태. 계약 단계의 뼈대(6d-1 A가 채운다: 6c rayLayer·hiveSnapshot·pose·로봇 충돌체 접촉 수)
+  matchView(): MatchView | null {
+    return null
+  }
+
+  // 정지 대기(6d-1). 계약 단계의 뼈대(6d-1 A가 채운다: 공 잠듦/밖·HIVE 잠듦·로봇 속도 ≈ 0)
+  atRest(): boolean {
+    return true
   }
 
   // 경기 요소의 구 층(6c 센서·카메라 이음새). 없으면 null
