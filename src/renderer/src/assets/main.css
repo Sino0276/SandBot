@@ -3003,7 +3003,7 @@ button.usage-header:hover {
 }
 
 .match-table thead th {
-  color: var(--color-text-muted);
+  color: var(--color-text);
   background: var(--color-panel-header);
   font-weight: 600;
 }
@@ -3028,9 +3028,21 @@ button.usage-header:hover {
   color: #8ab4ff;
 }
 
+/* 내 로봇 열 강조: 패널 색 위의 반투명 파랑이다. 불투명한 accent-muted(#2d4f8f)는 작은 보조 글자(개수 2.4:1, 빨강·파랑 머리글
+   3.6–3.8:1)의 대비가 모자랐다. 이 배경(#2d3951 상당) 위에서 아래 글자는 모두 5:1 이상이다(WCAG 상대 휘도, 앱은 어두운 테마뿐이라
+   색을 직접 쓴다). 보조 글자는 muted 색에 투명도를 곱하지 않고 본문 색에 투명도를 곱한다 */
 .match-alliance.is-mine,
 .match-cell.is-mine {
-  background: var(--color-accent-muted);
+  background: rgb(76 141 255 / 18%);
+}
+
+.match-alliance.is-mine {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+
+.match-cell.is-mine .match-count {
+  color: var(--color-text);
+  opacity: 0.8;
 }
 
 .match-mine {
@@ -3056,9 +3068,17 @@ button.usage-header:hover {
   font-weight: 700;
 }
 
-.match-table tr.is-teleop-only .match-points {
+/* 개수만 세는 행: Autonomous의 TELEOP 전용 행(is-teleop-only)과 경기 요소(공)를 끈 실행의 공 행(is-no-balls) */
+.match-table tr.is-teleop-only .match-points,
+.match-table tr.is-no-balls .match-points {
   color: var(--color-text-muted);
   font-weight: 400;
+}
+
+.match-table tr.is-teleop-only .match-cell.is-mine .match-points,
+.match-table tr.is-no-balls .match-cell.is-mine .match-points {
+  color: var(--color-text);
+  opacity: 0.75;
 }
 
 .match-given {
