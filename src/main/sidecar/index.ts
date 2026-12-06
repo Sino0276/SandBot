@@ -14,6 +14,7 @@ import { scanOpModes } from '../opModes'
 import { RegisteredOpModes, setRegisteredOpModes } from '../registeredOpModes'
 import { PlayController, type ControllerDeps, type PlayOwner } from './controller'
 import { dashboardJarPath, readSidecarFiles, SIM_FILES_DIR, simFirstFolder } from './launch'
+import { createSessionMatch } from './match'
 import { spawnSidecar } from './process'
 import { revealSimFile } from './simFiles'
 import { simulationWorld } from './world'
@@ -93,6 +94,8 @@ export function registerPlayIpc(): void {
   const controller = new PlayController({
     ...deps,
     world: simulationWorld,
+    // 경기 관측기(6d-1): 개인 설정이 켰고 시즌에 득점표가 있을 때만(match.ts)
+    match: createSessionMatch,
     makeFirstFolder,
     registrars: (root) => registered.registrarsFor(root),
     registeredPreselect: (root, name) => registered.preselectTeleOp(root, name),
