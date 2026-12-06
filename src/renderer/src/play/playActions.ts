@@ -39,6 +39,8 @@ import {
   type PadKeyEvent
 } from './keyboardGamepad'
 import { installLibraryNotice } from './libraryNotice'
+import { matchRequestFor, seasonHasScoring } from './matchOptions'
+import { EMPTY_MATCH, initialMatch } from './matchState'
 import { compareOpModes, findOpMode, opModeKey, preselectedTeleOp } from './opModeList'
 import { browserStorage, loadLastOpMode, runSettings, saveLastOpMode } from './playSettings'
 import {
@@ -455,6 +457,11 @@ async function runInit(): Promise<void> {
     play.settings.gameElements
   )
   const world = config ? worldFor(config.robotId, play.settings, runField) : null
+  // 경기 관측기 설정(6d-1): 로봇이 있는 세계 설명이 있고 그 실행의 시즌에 득점표가 있을 때만 보낸다(아니면 키가 없다)
+  const match = matchRequestFor(play.settings, {
+    hasWorld: !!world?.spec,
+    seasonHasScoring: seasonHasScoring(runField.season)
+  })
   const runId = newRunId()
   if (play.consolePrefs.clearOnPlay) play.clearConsole()
   // 이전 실행의 잔상·Dashboard 오버레이·설정은 다음 INIT에 지운다(Unity처럼 로봇은 편집 위치에서 다시 시작한다)
@@ -468,6 +475,13 @@ async function runInit(): Promise<void> {
     dash: null,
     dashOverlay: null,
     dashConfig: null,
+    // 경기 시계·점수·사건(6d-1)도 다음 INIT에 새 실행의 빈 조각으로 바꾼다(끝난 실행의 점수는 그때까지 남는다)
+    match: initialMatch({
+      runId,
+      season: runField.season,
+      request: match ?? null,
+      flavor: opMode.flavor
+    }),
     run: newRun({
       runId,
       root,
@@ -534,6 +548,8 @@ async function runInit(): Promise<void> {
       configHash: expected.configHash,
       // 공유 다섯 키만(렌더러 전용 hiveState는 메인·사이드카가 쓰지 않는다)
       settings: runSettings(play.settings),
+      // 경기 관측기(6d-1): 점수를 셀 수 없는 실행은 키를 보내지 않는다(예전 요청과 같다)
+      ...(match ? { match } : {}),
       world: world?.spec ?? null
     })
   } catch (error) {
@@ -699,7 +715,7 @@ function failedNoticeAction(key: NoticeKey): Parameters<typeof showNotice>[3] {
 function failRun(runId: string, level: 'warning' | 'error', key: NoticeKey, detail: string): void {
   const run = usePlayStore.getState().run
   if (!run || run.runId !== runId) return
-  usePlayStore.setState({ run: null, simPose: null, simGame: null })
+  usePlayStore.setState({ run: null, simPose: null, simGame: null, match: EMPTY_MATCH })
   usePlayStore.getState().addConsole({ type: 'initFailed', notice: key, detail }, null, level)
   replacePlayNotice(level, key, { detail }, failedNoticeAction(key))
 }
@@ -866,7 +882,8 @@ export function handlePlayEvent(event: PlayEvent): void {
       ghostGame: null,
       dash: null,
       dashOverlay: null,
-      dashConfig: null
+      dashConfig: null,
+      match: EMPTY_MATCH
     })
 }
 
@@ -882,7 +899,9 @@ function onProjectChanged(root: string | null, rootChanged: boolean): void {
     ghostGame: null,
     lastRunElements: null,
     dashOverlay: null,
-    dashConfig: null
+    dashConfig: null,
+    // 경기 점수·사건도 다른 씬의 것이므로 지운다(6d-1)
+    match: EMPTY_MATCH
   })
   if (rootChanged) loggedRegisteredProblem = null
   if (isRunActive(run)) {

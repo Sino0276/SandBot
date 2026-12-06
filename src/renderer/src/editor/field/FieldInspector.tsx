@@ -12,6 +12,7 @@ import { setFieldHidden, useSceneVisibilityStore } from '../sceneVisibility'
 import { clusterLines, type ClusterLine } from './clusterLines'
 import FieldCadSection from './FieldCadSection'
 import FieldElementsSection from './FieldElementsSection'
+import FieldMatchSection from './FieldMatchSection'
 import {
   displayedField,
   documentSeasonId,
@@ -24,8 +25,8 @@ import { hiveLabelKey, hiveStatusKey, hiveStatusOf } from './hiveStatus'
 // Field 인스펙터(spec-4ab §1.9): 하이어라키 Field 줄을 고르면 보인다. 시즌 선택(문서, 실행 취소 한 단계), 축 안내, 벽 안쪽
 // 반폭, HIVE 시작 상태(개인 실행 설정), 필드 요소 보이기(보기 상태). 실행이 필드를 잠그면(runLocksField) 실행의 시즌·HIVE 시작
 // 상태를 보이고 고칠 수 없다. 경기 요소를 켠 실행 중에는 HIVE마다 지금 각과 넘어간 횟수, STOP 뒤 다음 INIT까지는 끝난 각과 횟수
-// 줄이 있다(6b, hiveStatus.ts). 시즌 구역 다음에 필드 CAD(보기용, 4e, FieldCadSection) 구역, HIVE 상태 다음에 경기 요소(6a,
-// FieldElementsSection) 구역이 있다.
+// 줄이 있다(6b, hiveStatus.ts). 시즌 구역 다음에 필드 CAD(보기용, 4e, FieldCadSection) 구역, HIVE 상태 다음에 경기(6d-1,
+// FieldMatchSection: 로봇의 얼라이언스) 구역과 경기 요소(6a, FieldElementsSection) 구역이 있다.
 
 const HIVE_SIDES: readonly HiveSide[] = ['start', 'tipped']
 const HIVE_KEYS = ['red', 'blue'] as const
@@ -220,6 +221,8 @@ function FieldInspector(): React.JSX.Element {
           <p className="inspector-note">{t('field.inspector.hiveHint')}</p>
         </section>
       )}
+      {/* 경기(6d-1): 로봇의 얼라이언스(개인 실행 설정, 득점표가 있는 시즌만) */}
+      <FieldMatchSection season={shown.season} />
       {/* 움직이는 경기 요소(6a): 공 켜기(개인 실행 설정), 묶음별 공 수, 로봇 프리로드 출처 */}
       <FieldElementsSection spec={spec} />
       {clusters.length > 0 && (

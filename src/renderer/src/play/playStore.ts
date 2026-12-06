@@ -37,6 +37,7 @@ import {
 import { configPathKey, extendBaseline } from './dashConfigModel'
 import type { PadSlots } from './gamepad'
 import { libraryReportLines, linkWarningLines } from './libraryConsole'
+import { applyMatchEvent, EMPTY_MATCH, type MatchData } from './matchState'
 import { compareOpModes } from './opModeList'
 import {
   loadConsolePrefs,
@@ -334,6 +335,10 @@ export type PlayData = {
   dash: DashTelemetry | null
   dashOverlay: DashOverlayState | null
   dashConfig: DashConfigState | null
+  // 경기 관측기(6d-1)의 경기 시계·점수·사건. INIT에서 새 실행의 빈 조각으로 바꾸고, 실행이 끝나도 다음 INIT·프로젝트 열기까지
+  // 남는다(잔상처럼). 약 10 Hz로 바뀌므로 run과 따로 둔다(run을 구독하는 툴바·장치 탭이 그때마다 다시 그리지 않게). 툴바 배지는
+  // 평평한 선택자(matchBadgeKey)로 구독한다
+  match: MatchData
 }
 
 export const EMPTY_OPMODE_LIST: OpModeListState = {
@@ -736,9 +741,6 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
     // 다른 공을 움직이지 않게) 받는다. HIVE 수(6b)는 메인 session.takeGame처럼 이 실행의 첫 상태로 정하고 다른 수의 상태는
     // 받지 않는다. 끝난 실행·떼어 놓은 실행은 받지 않고, 늦게 온 이전 상태로 되돌아가지 않는다. final(끝 상태)은 공 수가 같을 때
     // lastRunElements로 둔다
-    // 경기 관측기(6d-1)의 시계·점수·사건: 계약 단계에서는 상태를 바꾸지 않는다(6d-1 C가 별도 조각으로 반영한다)
-    case 'match':
-      return {}
     case 'gameState': {
       const elements = run.elements
       if (run.phase === 'finished' || run.detached || !elements) return {}
@@ -773,6 +775,17 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
         }
       }
       return { simGame }
+    }
+    // 경기 관측기(6d-1, spec-6d1 §5.2): 경기 시계·점수·사건을 match 조각에 반영하고, 사건은 Console에도 남긴다(단계 알림은 툴바
+    // 배지가 보이므로 남기지 않는다). 끝난(finished) 실행의 이벤트도 받는다(정지 대기를 마친 마지막 평가는 finished 뒤에 올 수
+    // 있다). 새 씬과 떼어 놓은 실행의 것은 받지 않는다(새 프로젝트의 조각에 이전 프로젝트의 점수가 들어가지 않게). 모양이
+    // 틀린 이벤트와 마지막(final) 뒤의 이벤트도 받지 않는다
+    case 'match': {
+      if (run.detached) return {}
+      const applied = applyMatchEvent(data.match, run, event)
+      if (!applied) return {}
+      const added = applied.console.map((line) => consoleEntry(line.body, line.tNanos))
+      return { match: applied.match, ...(added.length > 0 ? withEntries(data, added) : {}) }
     }
     case 'libraryProgress': {
       if (run.phase !== 'preparing' || run.libraryReported) return {}
@@ -920,7 +933,8 @@ export function initialPlayData(): PlayData {
     lastRunElements: null,
     dash: null,
     dashOverlay: null,
-    dashConfig: null
+    dashConfig: null,
+    match: EMPTY_MATCH
   }
 }
 

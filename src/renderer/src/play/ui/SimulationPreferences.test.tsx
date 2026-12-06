@@ -37,7 +37,9 @@ describe('SimulationPreferences HIVE 상태', () => {
     expect(html).toContain(ko.preferences.simulation.hiveBlue)
     expect(html).toContain(ko.preferences.simulation.hiveHint)
     // 고른 값(option selected): 빨강 넘어감, 파랑 시작
-    const selected = [...html.matchAll(/<option value="(\w+)" selected="">/g)].map((m) => m[1])
+    // (경기 구역(6d-1)이 HIVE 구역 뒤에 있으므로 그 앞까지만 본다)
+    const hiveHtml = html.slice(0, html.indexOf('id="preferences-match"'))
+    const selected = [...hiveHtml.matchAll(/<option value="(\w+)" selected="">/g)].map((m) => m[1])
     expect(selected.slice(-2)).toEqual(['tipped', 'start'])
   })
 })

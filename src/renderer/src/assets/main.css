@@ -2204,6 +2204,30 @@ button.usage-header:hover {
   white-space: nowrap;
 }
 
+/* 툴바의 경기 단계 배지(6d-1): 시계 옆에 AUTO·전환·TELEOP·종료·판정 중 */
+.play-match-badge {
+  padding: 0 5px;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.play-match-badge.is-auto,
+.play-match-badge.is-teleop {
+  color: #fff;
+  background: var(--color-accent-muted);
+  border-color: var(--color-accent-muted);
+}
+
+.play-match-badge.is-transition,
+.play-match-badge.is-judging {
+  color: #e0b341;
+  border-color: rgb(224 179 65 / 50%);
+}
+
 .play-slow {
   padding: 0 4px;
   color: #e0b341;
@@ -2896,6 +2920,188 @@ button.usage-header:hover {
 
 .devices-key {
   color: var(--color-text-muted);
+}
+
+/* 경기 탭(6d-1): 경기 단계·시계, 알라이언스별 예상 점수 표, 사건 목록. 빨강·파랑은 알라이언스 색 */
+.match-view {
+  padding: 8px 12px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.match-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.match-phase {
+  padding: 0 6px;
+  font-weight: 600;
+  background: var(--color-panel-header);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+}
+
+.match-phase.is-auto,
+.match-phase.is-teleop {
+  color: #fff;
+  background: var(--color-accent-muted);
+}
+
+.match-phase.is-transition {
+  color: #f0c674;
+}
+
+.match-time {
+  font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-remaining,
+.match-note,
+.match-help,
+.match-empty {
+  color: var(--color-text-muted);
+}
+
+.match-final-minute,
+.match-judging {
+  padding: 0 5px;
+  color: #e0b341;
+  border: 1px solid rgb(224 179 65 / 50%);
+  border-radius: 3px;
+}
+
+.match-final-tag {
+  padding: 0 5px;
+  color: #7fd6a0;
+  border: 1px solid rgb(127 214 160 / 50%);
+  border-radius: 3px;
+}
+
+.match-heading {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.match-table {
+  width: 100%;
+  max-width: 560px;
+  border-collapse: collapse;
+}
+
+.match-table th,
+.match-table td {
+  padding: 3px 8px;
+  vertical-align: baseline;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.match-table thead th {
+  color: var(--color-text-muted);
+  background: var(--color-panel-header);
+  font-weight: 600;
+}
+
+.match-item {
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.match-alliance,
+.match-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-alliance.is-red {
+  color: #ff8c8c;
+}
+
+.match-alliance.is-blue {
+  color: #8ab4ff;
+}
+
+.match-alliance.is-mine,
+.match-cell.is-mine {
+  background: var(--color-accent-muted);
+}
+
+.match-mine {
+  margin-left: 6px;
+  color: var(--color-text);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.match-count {
+  margin-right: 8px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.match-points {
+  font-weight: 600;
+}
+
+.match-table tr.is-total th,
+.match-table tr.is-total td {
+  border-top: 1px solid var(--color-text-muted);
+  font-weight: 700;
+}
+
+.match-table tr.is-teleop-only .match-points {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.match-given {
+  margin: 6px 0 0;
+}
+
+.match-note {
+  margin: 4px 0 0;
+}
+
+.match-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.match-event {
+  display: flex;
+  gap: 10px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.match-event.is-warning .match-event-text {
+  color: #e0b341;
+}
+
+.match-event-time {
+  flex: none;
+  min-width: 52px;
+  color: var(--color-text-muted);
+  font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-event-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.match-help {
+  margin: 10px 0 0;
+  max-width: 560px;
 }
 
 /* 환경 설정: 외부 도구의 JDK 칸, 시뮬레이션 */

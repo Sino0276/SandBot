@@ -27,7 +27,7 @@ function parseVoltage(text: string): number | null {
   return Number.isFinite(value) ? clampBatteryVoltage(value) : null
 }
 
-// 환경 설정 > 시뮬레이션: Hub 타이밍 오차·시드, 배터리 전압, Autonomous 30초 자동 정지, 센서 잡음, 경기 요소(6a), HIVE 상태. 개인 설정(localStorage)이고
+// 환경 설정 > 시뮬레이션: Hub 타이밍 오차·시드, 배터리 전압, Autonomous 30초 자동 정지, 센서 잡음, 경기 요소(6a), HIVE 상태, 경기(6d-1: 로봇의 얼라이언스·점수·TeleOp 자동 정지). 개인 설정(localStorage)이고
 // 다음 INIT부터 쓴다(HIVE 상태는 실행 중이 아니면 씬 뷰가 바로 따른다).
 function SimulationPreferences(): React.JSX.Element {
   const { t } = useTranslation()
@@ -155,6 +155,47 @@ function SimulationPreferences(): React.JSX.Element {
           </label>
         ))}
         <p className="inspector-note">{t('preferences.simulation.hiveHint')}</p>
+      </section>
+      {/* 경기(6d-1, 사용자 결정 2026-12-06): 로봇의 얼라이언스는 개인 실행 설정이다(Field 인스펙터의 같은 칸과 같은 값) */}
+      <section className="preferences-subsection" aria-labelledby="preferences-match">
+        <h3 id="preferences-match" className="preferences-subtitle">
+          {t('preferences.simulation.match')}
+        </h3>
+        <label className="preferences-row">
+          <span className="preferences-row-label">{t('preferences.simulation.alliance')}</span>
+          <select
+            className="field-select"
+            data-match-setting="alliance"
+            value={settings.alliance}
+            onChange={(event) =>
+              updateSettings({ alliance: event.target.value === 'blue' ? 'blue' : 'red' })
+            }
+          >
+            <option value="red">{t('preferences.simulation.allianceRed')}</option>
+            <option value="blue">{t('preferences.simulation.allianceBlue')}</option>
+          </select>
+        </label>
+        <p className="inspector-note">{t('preferences.simulation.allianceHint')}</p>
+        <label className="preferences-check" title={t('preferences.simulation.matchScoreHint')}>
+          <input
+            type="checkbox"
+            data-match-setting="matchScore"
+            checked={settings.matchScore}
+            onChange={(event) => updateSettings({ matchScore: event.target.checked })}
+          />
+          {t('preferences.simulation.matchScore')}
+        </label>
+        <p className="inspector-note">{t('preferences.simulation.matchScoreHint')}</p>
+        <label className="preferences-check" title={t('preferences.simulation.autoStopTeleopHint')}>
+          <input
+            type="checkbox"
+            data-match-setting="autoStopTeleop"
+            checked={settings.autoStopTeleop}
+            onChange={(event) => updateSettings({ autoStopTeleop: event.target.checked })}
+          />
+          {t('preferences.simulation.autoStopTeleop')}
+        </label>
+        <p className="inspector-note">{t('preferences.simulation.autoStopTeleopHint')}</p>
       </section>
     </section>
   )
