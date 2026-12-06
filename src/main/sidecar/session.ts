@@ -35,6 +35,8 @@ import {
   validHiveStates,
   type GameState
 } from '../../shared/sim/elements/gameState'
+import type { MatchObserver } from '../../shared/sim/match/matchObserver'
+import type { MatchEvent, MatchView } from '../../shared/sim/match/types'
 import {
   ELEMENT_KINDS,
   MAX_WORLD_JOINTS,
@@ -78,12 +80,18 @@ import { EMPTY_WORLD, type SimWorld } from './world'
 //   보낸다. 묶음 사이도 사이드카와 같은 규칙으로 합친다(cleared는 OR, data는 마지막 cleared 묶음부터 키마다 마지막 값, log는
 //   마지막 cleared 묶음부터의 마지막 null 아닌 것, ops는 마지막 null 아닌 것). 설정 트리(dashConfig)는 마지막 것만 보낸다. Config 탭의 값(PlayCommand config)은 다음 틱 답의
 //   configSet에 싣는다(일시 정지 중이면 답을 보낼 때). 사이드카 안내(notice)는 simNotice다.
+// 경기 관측기(6d-1, SessionOptions.match가 있을 때만): 틱이 도착해 세계를 돌릴 때마다 observer.observe(틱 시각, START 틱 시각,
+//   world.matchView())를 부른다(START가 적용된 틱은 START 시각을 알고 한 번 더). STOP이 적용된 틱(렌더러의 STOP, Autonomous 30초,
+//   TeleOp 2:00 자동 정지)에 observer.stop을 한 번 부른다. 끝나면(finished·프로세스 종료) settleWorld 한 틱 뒤에도 세계가
+//   atRest(모두 멈춤)일 때까지(최대 가상 10초) 마지막 출력으로 계속 돌리며(묶음마다 이벤트 루프에 양보) 관측하고, 그다음
+//   observer.finish와 마지막 match 이벤트를 보낸다(pose·gameState final 다음, phase·finished 전). 끝 시각(finished.tNanos)은
+//   STOP 시각 그대로다. 관측기가 없으면(옵션 없음·세계가 matchView·atRest를 모름) 아무것도 바뀌지 않는다.
 // 렌더러 이벤트: phase·status(10 Hz와 바뀔 때)·compiled·telemetry(최신만, 30 Hz 이하)·dash(합쳐서, 30 Hz 이하)·dashConfig(최신만,
 //   30 Hz 이하)·log(50 ms 묶음)·error·devices(20 Hz, 바뀔 때, 출력과 세계가 보낸 입력의 누적)·pose(약 60 Hz 마지막 값, 로봇
 //   자세나 관절 값(joints)이 바뀔 때만, 일시 정지·Step 멈춤·끝에는 바로)·gameState(경기 요소 표시 상태, 6a: pose와 같은 16 ms
 //   간격과 바로 보내는 때, 세계의 revision이 바뀔 때만, 끝에는 전체 정밀도 상태 final을 실어 한 번 더. 6b: 움직이는 HIVE가
 //   있으면 같은 이벤트에 HIVE 각 hives와 넘어간 횟수 hiveTips, 끝에 HIVE 상태 finalHives)·simNotice(같은 code·params는
-//   한 번)·finished.
+//   한 번)·match(경기 관측기가 있을 때만, 경기 시계·점수·사건)·finished.
 //   순서가 중요한 이벤트(phase·compiled·error·simNotice·finished) 전에는 모아 둔 로그를 먼저 보낸다.
 
 export type HostClock = {
@@ -124,6 +132,21 @@ export type KillReason = 'stopTimeout' | 'stalled' | 'shutdownTimeout'
 // 절대 경로 → TeamCode 기준 경로(외부 편집기로 열 수 있는 팀 코드만, 아니면 null)와 보일 이름
 export type SourceMapper = (absolute: string) => { path: string | null; file: string }
 
+// 세션이 경기 관측기(MatchObserver, 6d-1)에 쓰는 부분. 시험은 가짜를 넣는다
+export type MatchObserverLike = Pick<
+  MatchObserver,
+  'observe' | 'stop' | 'finish' | 'clock' | 'score' | 'drainEvents'
+>
+
+// 경기 관측기 설정(match.ts createSessionMatch가 실행마다 만든다)
+export type SessionMatch = {
+  observer: MatchObserverLike
+  // TeleOp OpMode를 경기 끝(teleopSeconds)에 자동 정지한다(개인 설정). Autonomous는 기존 30초 자동 정지가 있다
+  stopTeleopAtEnd: boolean
+  // TELEOP 구간 길이(초, 시즌 득점표 periods.teleop)
+  teleopSeconds: number
+}
+
 export type SessionOptions = {
   runId: string
   flavor: OpModeFlavor
@@ -139,6 +162,8 @@ export type SessionOptions = {
   emit: (event: PlayEvent) => void
   clock?: HostClock
   world?: SimWorld
+  // 경기 관측기(6d-1). 없으면 match 이벤트를 하나도 보내지 않고 정지 대기도 없다(예전과 같다)
+  match?: SessionMatch
   timeouts?: Partial<SessionTimeouts>
 }
 
@@ -150,6 +175,13 @@ const DEVICES_INTERVAL_MS = 50
 // 로봇 자세(pose)와 경기 요소 표시 상태(gameState, 6a)의 간격(약 60 Hz). 둘은 같은 throttle 하나로 같은 틱의 값을 함께 보낸다:
 // 따로 두면 공이 쉬다 움직이기 시작할 때 gameState만 새 박자로 나가 실려 가는 공이 로봇과 다른 틱으로 그려졌다(6a 리뷰)
 const POSE_INTERVAL_MS = 16
+// match 이벤트(6d-1)의 최소 간격(실제 밀리초). 단계가 바뀌거나 사건이 있거나 끝이면 바로 보내고, 그 밖에 경기 시계의 초나
+// 점수가 바뀌었을 때만 이 간격으로 보낸다(spec-6d1 §5.2) [결정: 렌더러가 10 Hz 넘게 다시 그리지 않게]
+const MATCH_INTERVAL_MS = 100
+// 정지 대기(6d-1 §5.3): 끝난 실행의 세계를 마지막 출력으로 "모두 멈춤"(atRest)까지 더 돌리는 최대 가상 시간 [가정: CM 10.5는
+// 모두 멈춘 뒤 판정하지만 멈춤의 수치 정의가 없고(Q&A 54 미답) 한도도 없다]. 묶음마다 이벤트 루프에 양보하는 틱 수
+export const REST_WAIT_NANOS = 10_000_000_000
+const REST_BATCH_TICKS = 100
 // 실행 하나에서 보내는 simNotice의 최대 수(세계가 안내를 끝없이 만들지 않게)
 const MAX_SIM_NOTICES = 64
 const LOG_FLUSH_MS = 50
@@ -333,6 +365,23 @@ class Throttle {
     this.last = this.clock.now()
     this.fire()
   }
+
+  // 간격과 관계없이 지금 보낸다(기다리던 것은 이것이 대신한다)
+  fireNow(): void {
+    if (this.timer !== null) {
+      this.clock.clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.last = this.clock.now()
+    this.fire()
+  }
+
+  // 기다리는 것을 보내지 않고 버린다
+  cancel(): void {
+    if (this.timer === null) return
+    this.clock.clearTimeout(this.timer)
+    this.timer = null
+  }
 }
 
 type Anchor = { wall: number; virt: number }
@@ -420,6 +469,36 @@ export class SidecarSession {
   private readonly noticeKeys = new Set<string>()
   private worldFailed = false
 
+  // 경기 관측기(6d-1): 없으면 아래는 모두 쓰이지 않는다
+  private readonly match: SessionMatch | null
+  private readonly matchThrottle: Throttle
+  // observe가 한 번이라도 성공했다(아니면 보낼 경기 상태가 없다: 컴파일 실패 등)
+  private matchObserved = false
+  // 관측기가 던졌다(worldError를 한 번 알리고 그 뒤로는 경기 이벤트를 보내지 않는다)
+  private matchBroken = false
+  private matchStopped = false
+  private matchFinished = false
+  // STOP이 적용된 뒤 마지막 match 이벤트까지: 렌더러가 "판정 중"을 보인다
+  private matchJudging = false
+  private matchForce = false
+  // 아직 보내지 않은 사건(꺼낸 순서, 보낼 때 모두 싣는다: 조절로 버리지 않는다)
+  private matchBuffer: MatchEvent[] = []
+  private matchTNanos = 0
+  private matchSentKey: string | null = null
+  private matchSentPhase: string | null = null
+  // finish가 시작되었고 finished는 아직 나가지 않은 동안(정지 대기): 새 명령·사이드카 메시지·kill 시간 초과를 받지 않는다
+  private finishing: {
+    reason: FinishReason | 'killed' | 'crashed'
+    detail: string
+    // 정지 대기에서 세계에 계속 주는 출력(마지막 틱의 것)
+    outputs: Record<string, DeviceValues>
+    // 마지막으로 돌린 세계 시각과 대기를 끝낼 시각
+    t: number
+    endT: number
+    timer: unknown
+  } | null = null
+  private disposed = false
+
   constructor(
     private readonly process: SidecarProcess,
     request: RunRequest,
@@ -430,6 +509,7 @@ export class SidecarSession {
     this.tickNanos = request.tickNanos
     this.clock = options.clock ?? systemClock
     this.world = options.world ?? EMPTY_WORLD
+    this.match = options.match ?? null
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...options.timeouts }
     this.speed = isValidSpeed(options.speed) ? options.speed : 1
     this.telemetryThrottle = new Throttle(this.clock, TELEMETRY_INTERVAL_MS, () =>
@@ -444,6 +524,7 @@ export class SidecarSession {
       this.sendPose()
       this.sendGame()
     })
+    this.matchThrottle = new Throttle(this.clock, MATCH_INTERVAL_MS, () => this.sendMatch())
     this.done = new Promise((resolve) => {
       this.resolveDone = resolve
     })
@@ -474,7 +555,7 @@ export class SidecarSession {
   // ---- 렌더러 명령 ----
 
   command(command: PlayCommand): void {
-    if (this.finishedEmitted) return
+    if (this.finishedEmitted || this.finishing !== null) return
     switch (command.type) {
       case 'start':
         this.requestStart()
@@ -511,6 +592,9 @@ export class SidecarSession {
 
   // 정리: shutdown을 보내고 잠깐 기다린 뒤 끝낸다(창 닫기·앱 종료·다른 실행). 끝나면 풀린다.
   dispose(): Promise<void> {
+    // 정지 대기 중이면 기다리지 않고 지금 상태로 끝낸다(새 실행·창 닫기가 오래 기다리지 않게)
+    this.disposed = true
+    this.abortRest()
     if (this.exitedFlag) return this.done
     this.cancelReply()
     if (!this.finishedEmitted && !this.shutdownSent) {
@@ -535,7 +619,7 @@ export class SidecarSession {
 
   // unpause: 렌더러의 STOP은 일시 정지를 푼다. Autonomous 자동 정지는 그 틱의 답에 싣기만 한다(일시 정지는 그대로).
   private requestStop(unpause: boolean): void {
-    if (this.finishedEmitted || this.stopRequested) return
+    if (this.finishedEmitted || this.finishing !== null || this.stopRequested) return
     this.stopRequested = true
     this.killRemaining = this.timeouts.stopKillMs
     if (this.stalled) {
@@ -563,6 +647,7 @@ export class SidecarSession {
       this.samples = []
       // 멈춘 자리(둔 틱의 자세·공)를 바로 보인다
       this.poseThrottle.flush()
+      this.matchThrottle.flush()
     } else {
       this.reanchor()
       this.schedule()
@@ -611,7 +696,14 @@ export class SidecarSession {
 
   private schedule(): void {
     const tick = this.pending
-    if (!tick || this.paused || this.step || this.replyTimer !== null || this.finishedEmitted)
+    if (
+      !tick ||
+      this.paused ||
+      this.step ||
+      this.replyTimer !== null ||
+      this.finishedEmitted ||
+      this.finishing !== null
+    )
       return
     if (this.speed === 'max') {
       this.reply()
@@ -633,12 +725,18 @@ export class SidecarSession {
 
   private reply(): void {
     const tick = this.pending
-    if (!tick || this.finishedEmitted) return
+    if (!tick || this.finishedEmitted || this.finishing !== null) return
     this.cancelReply()
     this.pending = null
     const events = this.queued
     this.queued = []
-    if (events.includes('start')) this.startNanos = tick.tNanos
+    if (events.includes('start')) {
+      this.startNanos = tick.tNanos
+      // 경기 시계의 0초: 이 틱의 상태를 START 시각을 알고 한 번 더 관측한다(START 전에 도착해 이미 한 번 관측했다)
+      this.matchObserveAt(tick.tNanos)
+    }
+    // 이 틱에 STOP이 적용된다: 경기가 끝났다(정지 대기와 마지막 판정은 끝낼 때)
+    if (events.includes('stop')) this.matchStop(tick.tNanos)
     // 세계는 이 틱이 도착할 때 이미 돌렸다(onTick → stepWorld)
     const inputs = inputsRecord(this.pendingInputs)
     this.pendingInputs = new Map()
@@ -674,11 +772,21 @@ export class SidecarSession {
       tick.tNanos - this.startNanos >= AUTONOMOUS_SECONDS * 1e9
     )
       this.requestStop(false)
+    // TeleOp 2:00 자동 정지(6d-1, 개인 설정): Autonomous 30초와 같은 방식으로 그 틱의 답에 STOP을 싣는다
+    else if (
+      this.match !== null &&
+      this.match.stopTeleopAtEnd &&
+      this.options.flavor === 'TeleOp' &&
+      this.startNanos !== null &&
+      tick.tNanos - this.startNanos >= this.match.teleopSeconds * 1e9
+    )
+      this.requestStop(false)
     if (this.finishedEmitted || this.exitedFlag) return
     if (this.step) {
       if (tick.loops > this.step.baseLoops || tick.tNanos >= this.step.deadline) {
         this.step = null
         this.poseThrottle.flush()
+        this.matchThrottle.flush()
         this.updateKillTimer()
         this.emitStatus(true)
       } else {
@@ -693,24 +801,28 @@ export class SidecarSession {
     this.schedule()
   }
 
-  // 세계를 tNanos까지 돌리고(틱 순서대로 한 번씩) 입력·자세·안내를 받아 둔다. 세계의 예외로 실행을 멈추지 않는다.
-  private stepWorld(tNanos: number, outputs: Record<string, DeviceValues>): void {
+  // 세계를 tNanos까지 돌리고(틱 순서대로 한 번씩) 입력·자세·안내를 받아 둔다. 세계의 예외로 실행을 멈추지 않는다(돌려준 값은
+  // 이번 틱이 던지지 않았는지: 정지 대기가 던진 세계를 더 돌리지 않는 데 쓴다).
+  private stepWorld(tNanos: number, outputs: Record<string, DeviceValues>): boolean {
     let inputs: Record<string, DeviceValues>
     let pose: SimPose | null
     let game: GameState | null
     let notices: { code: SimNoticeCode; params: Record<string, string> }[]
+    // 경기 관측기가 이 틱에 읽을 상태(6d-1). 관측기가 없으면 읽지 않는다
+    let view: MatchView | null = null
     try {
       inputs = this.world.step(tNanos, outputs)
       pose = this.world.pose()
       // 경기 요소가 없는 세계(EMPTY_WORLD, 공을 끈 세계 설명)는 null
       game = this.world.gameState?.() ?? null
       notices = this.world.drainNotices()
+      if (this.match !== null) view = this.world.matchView?.() ?? null
     } catch (error) {
       if (!this.worldFailed) {
         this.worldFailed = true
         this.simNotice(tNanos, 'worldError', { detail: errorMessage(error) })
       }
-      return
+      return false
     }
     mergeInputs(this.pendingInputs, inputs)
     mergeInputs(this.inputState, inputs)
@@ -737,6 +849,8 @@ export class SidecarSession {
     }
     if (display) this.poseThrottle.request()
     for (const notice of notices) this.simNotice(tNanos, notice.code, notice.params)
+    if (view !== null) this.matchObserve(tNanos, view)
+    return true
   }
 
   // 경기 요소 표시 상태(6a): 모양이 맞고(isValidGameState: 정수 7칸·표식·HIVE 각·넘어간 횟수, 공 수와 HIVE 수는 실행의 첫
@@ -789,11 +903,12 @@ export class SidecarSession {
   // 끝: 마지막 틱의 출력으로 세계를 한 틱 더 돌린다(머리 주석의 "세계"). 받은 틱이 없으면(컴파일 실패 등) 돌리지 않는다.
   // 답(tickReply)은 보내지 않고 latestNanos도 옮기지 않는다(끝 시각은 사이드카의 것). 입력은 devices로, 자세는 pose로
   // phase·finished보다 먼저 나간다(finish가 그 뒤에 throttle을 비운다).
-  private settleWorld(): void {
+  private settleWorld(): boolean {
     const last = this.outputs
-    if (last === null) return
-    this.stepWorld(last.tNanos + this.tickNanos, last.outputs)
+    if (last === null) return false
+    const ok = this.stepWorld(last.tNanos + this.tickNanos, last.outputs)
     this.devicesThrottle.request()
+    return ok
   }
 
   // 사이드카 안내의 매개변수. rrTuningSaved는 모의 저장소 기준 경로(path)에 절대 경로(file)를 더한다: 렌더러는 모의
@@ -824,6 +939,7 @@ export class SidecarSession {
       this.killRemaining === null ||
       this.exitedFlag ||
       this.finishedEmitted ||
+      this.finishing !== null ||
       this.killReason !== null
     ) {
       this.clearKillTimer()
@@ -878,8 +994,8 @@ export class SidecarSession {
       for (const line of this.splitter.push(chunk)) {
         if (this.protocolError !== null) return
         if (line.trim() === '') continue
-        // finished 뒤의 출력은 보지 않는다(프로세스가 곧 끝난다)
-        if (this.finishedEmitted) continue
+        // finished 뒤의 출력은 보지 않는다(프로세스가 곧 끝난다). 정지 대기 중(finishing)도 같다
+        if (this.finishedEmitted || this.finishing !== null) continue
         this.handle(parseSidecarLine(line))
       }
     } catch (error) {
@@ -1054,7 +1170,8 @@ export class SidecarSession {
           this.detail(this.splitter.hasPartial ? `${how}; truncated output` : how)
         )
     }
-    this.resolveDone()
+    // 정지 대기 중이면 대기가 끝나 finished를 보낸 뒤에 푼다(completeFinish)
+    if (this.finishedEmitted) this.resolveDone()
   }
 
   // 머리줄 + stderr 끝부분(JVM 안내 줄은 뺀다)
@@ -1064,23 +1181,39 @@ export class SidecarSession {
   }
 
   private finish(reason: FinishReason | 'killed' | 'crashed', detail: string): void {
-    if (this.finishedEmitted) return
+    if (this.finishedEmitted || this.finishing !== null) return
     this.cancelReply()
     this.pending = null
     this.step = null
     this.clearKillTimer()
-    this.settleWorld()
+    // 경기 관측기(6d-1): STOP이 적용되지 않고 끝났으면(OpMode가 스스로 끝남·종료·충돌) 지금 경기가 끝난 것이다
+    this.matchEnsureStopped()
+    const settled = this.settleWorld()
     this.flushLogs()
     this.telemetryThrottle.flush()
     this.dashThrottle.flush()
     this.dashConfigThrottle.flush()
+    // 정지 대기(6d-1 §5.3): 관측기가 있으면 세계가 "모두 멈출" 때까지 마지막 출력으로 더 돌린다(묶음마다 양보). 없으면 바로 끝낸다
+    if (settled && this.beginRest(reason, detail)) return
+    this.completeFinish(reason, detail)
+  }
+
+  // finished를 보내기까지의 나머지: 마지막 입력·자세·경기 요소 끝 상태·경기 점수를 보내고 단계를 finished로 바꾼다
+  private completeFinish(reason: FinishReason | 'killed' | 'crashed', detail: string): void {
+    if (this.finishedEmitted) return
+    const rest = this.finishing
+    if (rest !== null && rest.timer !== null) this.clock.clearTimeout(rest.timer)
+    // 정지 대기에서 돌린 틱의 입력이 장치 탭에 남도록 한 번 더 보낸다(대기가 없었으면 settleWorld가 이미 요청했다)
+    if (rest !== null) this.devicesThrottle.request()
     this.devicesThrottle.flush()
     this.finishGame()
     this.poseThrottle.flush()
     // 기다리던 것이 없었으면(마지막 상태를 이미 보냄) 같은 상태에 final(과 finalHives)만 실어 한 번 더 보낸다
     if (this.gameFinal !== null || this.gameFinalHives !== null) this.sendGame()
+    this.matchComplete()
     this.emitStatus(true)
     this.finishedEmitted = true
+    this.finishing = null
     if (this.statusTimer !== null) {
       this.clock.clearTimeout(this.statusTimer)
       this.statusTimer = null
@@ -1101,6 +1234,200 @@ export class SidecarSession {
       detail,
       preselectTeleOp:
         this.options.flavor === 'Autonomous' && ended ? this.options.preselectTeleOp : ''
+    })
+    // 프로세스가 이미 끝났으면(정지 대기 중에 끝남) 이제 푼다
+    if (this.exitedFlag) this.resolveDone()
+  }
+
+  // ---- 정지 대기(6d-1) ----
+
+  // 끝난 실행을 세계가 atRest(모든 공 잠듦·HIVE 쉼·로봇 거의 멈춤)일 때까지 마지막 출력으로 더 돌린다. 시작할 수 없으면(관측기·
+  // atRest 없음, 정리 중, 돌릴 출력 없음) false: 대기 없이 끝낸다. 이미 멈춰 있으면 바로 끝난다(true를 돌려주고 그 안에서 끝냄)
+  private beginRest(reason: FinishReason | 'killed' | 'crashed', detail: string): boolean {
+    const last = this.outputs
+    if (
+      this.match === null ||
+      this.matchBroken ||
+      !this.matchObserved ||
+      this.disposed ||
+      last === null ||
+      typeof this.world.atRest !== 'function'
+    )
+      return false
+    // settleWorld가 돌린 틱(last.tNanos + tickNanos)부터 센다
+    const t = last.tNanos + this.tickNanos
+    this.finishing = {
+      reason,
+      detail,
+      outputs: last.outputs,
+      t,
+      endT: t + REST_WAIT_NANOS,
+      timer: null
+    }
+    this.restBatch()
+    return true
+  }
+
+  // 한 묶음(REST_BATCH_TICKS틱)을 돌리고, 아직 멈추지 않았으면 이벤트 루프에 양보한 뒤 다음 묶음을 부른다
+  private restBatch(): void {
+    const rest = this.finishing
+    if (rest === null) return
+    rest.timer = null
+    for (let i = 0; i < REST_BATCH_TICKS; i++) {
+      if (this.restAtRest() || rest.t >= rest.endT) {
+        this.completeFinish(rest.reason, rest.detail)
+        return
+      }
+      rest.t += this.tickNanos
+      // 세계가 던지면(worldError는 stepWorld가 한 번 알렸다) 더 돌리지 않고 있는 것으로 끝낸다
+      if (!this.stepWorld(rest.t, rest.outputs)) {
+        this.completeFinish(rest.reason, rest.detail)
+        return
+      }
+    }
+    rest.timer = this.clock.setTimeout(() => this.restBatch(), 0)
+  }
+
+  // 세계가 모두 멈췄는지. 던지면 worldError를 한 번 알리고 멈춘 것으로 본다(더 기다려 봐야 같다)
+  private restAtRest(): boolean {
+    try {
+      return this.world.atRest?.() ?? true
+    } catch (error) {
+      if (!this.worldFailed) {
+        this.worldFailed = true
+        this.simNotice(this.matchTNanos, 'worldError', { detail: errorMessage(error) })
+      }
+      return true
+    }
+  }
+
+  // 정리(창 닫기·새 실행)가 정지 대기 중에 오면 기다리지 않고 지금 상태로 끝낸다
+  private abortRest(): void {
+    const rest = this.finishing
+    if (rest === null) return
+    this.completeFinish(rest.reason, rest.detail)
+  }
+
+  // ---- 경기 관측기(6d-1) ----
+
+  // 관측기를 부르는 곳의 공통: 던지면 worldError를 한 번 알리고 이 실행의 경기 이벤트를 접는다(실행은 멈추지 않는다)
+  private matchGuard(tNanos: number, what: string, run: () => void): void {
+    if (this.matchBroken) return
+    try {
+      run()
+    } catch (error) {
+      this.matchBroken = true
+      this.matchBuffer = []
+      this.matchThrottle.cancel()
+      this.simNotice(tNanos, 'worldError', { detail: `match ${what}: ${errorMessage(error)}` })
+    }
+  }
+
+  // 틱 경계마다(세계를 돌린 직후): 관측기에 이 틱의 상태를 준다. START가 오기 전이면 startNanos는 null이다
+  private matchObserve(tNanos: number, view: MatchView): void {
+    const match = this.match
+    if (match === null || this.matchFinished) return
+    this.matchGuard(tNanos, 'observe', () => {
+      match.observer.observe(tNanos, this.startNanos, view)
+      this.matchObserved = true
+      this.matchCollect(tNanos)
+    })
+  }
+
+  // START가 적용된 틱: 세계는 이 틱이 도착할 때 이미 돌렸으니 지금 세계 상태가 그 틱의 것이다
+  private matchObserveAt(tNanos: number): void {
+    if (this.match === null || this.matchFinished) return
+    const view = this.matchViewNow(tNanos)
+    if (view !== null) this.matchObserve(tNanos, view)
+  }
+
+  // 지금 세계의 경기 상태(읽는 데 던지면 worldError 한 번, null)
+  private matchViewNow(tNanos: number): MatchView | null {
+    try {
+      return this.world.matchView?.() ?? null
+    } catch (error) {
+      if (!this.worldFailed) {
+        this.worldFailed = true
+        this.simNotice(tNanos, 'worldError', { detail: errorMessage(error) })
+      }
+      return null
+    }
+  }
+
+  // 관측 뒤: 쌓인 사건을 꺼내 보낼 것에 더하고, 사건이 있거나 단계가 바뀌었거나 force면 바로, 아니면 간격을 두고 보낸다
+  private matchCollect(tNanos: number, force = false): void {
+    const match = this.match
+    if (match === null) return
+    const events = match.observer.drainEvents()
+    for (const event of events) this.matchBuffer.push(event)
+    this.matchTNanos = tNanos
+    if (force || events.length > 0 || match.observer.clock().phase !== this.matchSentPhase) {
+      this.matchForce = force
+      this.matchThrottle.fireNow()
+    } else this.matchThrottle.request()
+  }
+
+  // STOP이 적용된 틱(또는 STOP 없이 끝난 실행의 마지막 상태)에 한 번: 경기가 끝났다. 그 뒤로 마지막 match 이벤트까지 "판정 중"이다
+  private matchStop(tNanos: number): void {
+    const match = this.match
+    if (match === null || this.matchStopped || this.matchFinished || !this.matchObserved) return
+    const view = this.matchViewNow(tNanos)
+    if (view === null) return
+    this.matchStopped = true
+    this.matchGuard(tNanos, 'stop', () => {
+      match.observer.stop(tNanos, this.startNanos, view)
+      this.matchJudging = true
+      this.matchCollect(tNanos, true)
+    })
+  }
+
+  // STOP이 적용된 적 없이 끝나는 실행의 stop(마지막으로 본 틱 시각, 지금 세계 상태)
+  private matchEnsureStopped(): void {
+    if (this.match !== null && !this.matchStopped) this.matchStop(this.matchTNanos)
+  }
+
+  // 끝(정지 대기까지 마침): 마지막 평가와 final 이벤트. 관측한 틱이 없으면(컴파일 실패 등) 아무것도 보내지 않는다
+  private matchComplete(): void {
+    const match = this.match
+    if (match === null || this.matchFinished || this.matchBroken || !this.matchObserved) return
+    this.matchFinished = true
+    this.matchThrottle.cancel()
+    const tNanos = this.matchTNanos
+    // 세계가 상태를 내주지 못하면 평가는 마지막 관측 그대로 두고 final 표시만 보낸다
+    const view = this.matchViewNow(tNanos)
+    if (view !== null)
+      this.matchGuard(tNanos, 'finish', () => {
+        match.observer.finish(tNanos, this.startNanos, view)
+        for (const event of match.observer.drainEvents()) this.matchBuffer.push(event)
+      })
+    if (this.matchBroken) return
+    this.matchJudging = false
+    this.sendMatch(true)
+  }
+
+  // match 이벤트 하나: 시계·점수와 마지막으로 보낸 뒤 쌓인 사건 전부. 바뀐 것이 없고(단계·경기 시계의 초·점수 같음) 사건도
+  // 없으면 보내지 않는다(force·final은 늘 보낸다)
+  private sendMatch(final = false): void {
+    const match = this.match
+    const force = this.matchForce
+    this.matchForce = false
+    if (match === null || this.matchBroken || !this.matchObserved) return
+    const clock = match.observer.clock()
+    const score = match.observer.score()
+    const key = JSON.stringify([clock.phase, Math.floor(clock.seconds), clock.finalMinute, score])
+    const events = this.matchBuffer
+    if (!final && !force && events.length === 0 && key === this.matchSentKey) return
+    this.matchBuffer = []
+    this.matchSentKey = key
+    this.matchSentPhase = clock.phase
+    this.emit({
+      type: 'match',
+      runId: this.runId,
+      tNanos: this.matchTNanos,
+      clock,
+      score,
+      events,
+      ...(final ? { final: true } : this.matchJudging ? { judging: true } : {})
     })
   }
 
