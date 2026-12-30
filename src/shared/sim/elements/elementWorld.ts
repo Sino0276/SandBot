@@ -24,12 +24,13 @@ import {
 import { prismHull, type Hull } from '../hull'
 import { GRAVITY } from '../physics'
 import { circlePolygonSeparation, placeFootprint, rotationMatrix } from '../seasons/fieldGeometry'
-import type {
-  FieldElementType,
-  FieldHive,
-  FieldHiveKey,
-  FieldPart,
-  FieldSpec
+import {
+  type Alliance,
+  type FieldElementType,
+  type FieldHive,
+  type FieldHiveKey,
+  type FieldPart,
+  type FieldSpec
 } from '../seasons/fieldSpec'
 import { carrierAngle } from '../seasons/tagPoses'
 import { planarFrame, type Frame3 } from '../sensorFrame'
@@ -86,6 +87,7 @@ import {
 import { solveIsland, UnionFind, type IslandRow } from './islands'
 import {
   elementSpawns,
+  humanPlayerZone,
   nearestReentryZone,
   reentryZones,
   restBodyFrames,
@@ -405,6 +407,10 @@ export class ElementWorld {
   // 표시 상태(틱마다 updateDisplay)
   private display: GameState
   private revision = 0
+  // 사람 선수(6d-2): 종류 → 넣는 구역, 아직 한 번도 필드에 들어가지 않은 공, 지금 넣으려는 공 번호
+  private readonly humanZones = new Map<SimElementKind, ReentryZone>()
+  private readonly humanWaiting: Uint8Array
+  private humanEntries: readonly number[] = []
   // 지난 updateDisplay 뒤 공 상태(자세·표식)가 바뀌었을 수 있는지
   private moved = false
 
@@ -456,6 +462,17 @@ export class ElementWorld {
       this.exitPoint[2 * i] = s.position.x
       this.exitPoint[2 * i + 1] = s.position.y
     })
+    // 사람 선수(6d-2): 묶음이 있을 때만. 시작할 때 필드 밖인 NECTAR가 아직 한 번도 넣지 않은 공이다
+    // (match/humanPlayer.ts가 세는 것과 같은 규칙)
+    this.humanWaiting = new Uint8Array(n)
+    if (spec.elements?.groups.includes('humanPlayer')) {
+      for (const h of field.elements.humanPlayer ?? []) {
+        const zone = humanPlayerZone(field, h.kind)
+        if (zone) this.humanZones.set(h.kind, zone)
+      }
+      for (let i = 0; i < n; i++)
+        if (this.humanZones.has(this.kinds[i])) this.humanWaiting[i] = this.out[i]
+    }
     // 공이 부딪히는 정적 형상: 벽 넷, carrier field이고 solid ∨ occludes인 구조물(관절 몸체와 같은 집합, 부품이 있으면 공 부품),
     // 바닥
     this.statics = ballStaticShapes(field)
@@ -998,6 +1015,11 @@ export class ElementWorld {
   ): void {
     let ctx: RobotContext | null = null
     let outline: { x: number; y: number }[] | null = null
+    const free = (slot: Vec3, r: number): boolean => {
+      outline ??= placeFootprint(this.footprint, robot.pose)
+      ctx ??= this.robotContext(null, robot.frames(), robot.floating)
+      return this.slotFree(ctx, outline, slot, r)
+    }
     for (let e = 0; e < this.count; e++) {
       if (!this.out[e] || tNanos - this.outSince[e] < REENTRY_DELAY_NANOS) continue
       const zones = this.reentryZonesOf(this.kinds[e])
@@ -1005,25 +1027,63 @@ export class ElementWorld {
         x: this.exitPoint[2 * e],
         y: this.exitPoint[2 * e + 1]
       })
-      if (!zone) continue
-      outline ??= placeFootprint(this.footprint, robot.pose)
-      ctx ??= this.robotContext(null, robot.frames(), robot.floating)
-      const r = this.radius[e]
-      const slot = zone.slots.find((s) => this.slotFree(ctx as RobotContext, outline ?? [], s, r))
-      if (!slot) continue
-      this.pos.set([slot.x, slot.y, slot.z], 3 * e)
-      // [결정: 다시 넣은 공의 방향은 단위 사원수(공은 등방이라 물리에 영향이 없다)]
-      this.quat.set([1, 0, 0, 0], 4 * e)
-      this.vel.fill(0, 3 * e, 3 * e + 3)
-      this.omega.fill(0, 3 * e, 3 * e + 3)
-      this.out[e] = 0
-      this.asleep[e] = 0
-      this.sleepTimer[e] = 0
-      this.restTimer[e] = 0
-      this.outSince[e] = -1
-      this.moved = true
-      this.notify('elementReentered', { kind: this.kinds[e] })
+      if (zone && this.place(e, zone, free))
+        this.notify('elementReentered', { kind: this.kinds[e] })
     }
+    // 사람 선수의 투입(6d-2): 언제 넣을지는 밖에서 정했고(setHumanEntries) 여기서는 자리만 본다
+    for (const e of this.humanEntries) {
+      const zone = this.humanZoneOf(this.kinds[e])
+      if (!this.out[e] || !zone) continue
+      if (this.place(e, zone, free)) this.notifyHumanEntry(e, zone.alliance)
+      else this.notify('humanPlayerBlocked', { alliance: zone.alliance })
+    }
+  }
+
+  // 사람 선수가 지금 넣으려는 공 번호들(6d-2, match/humanPlayer.ts가 틱마다 정한다). 부를 때마다 앞의 요청을 바꾸고(빈 목록이면
+  // 넣지 않는다), 다음 틱 경계(tick)에 순서대로 자기 LOADING ZONE의 빈 자리에 놓는다. 빈 자리가 없으면 요청이 남아 있는 동안 틱마다
+  // 다시 본다. 필드 밖이 아닌 공, 사람 선수가 넣지 않는 종류, 없는 번호는 버린다
+  setHumanEntries(indices: readonly number[]): void {
+    this.humanEntries = indices.filter(
+      (e) =>
+        Number.isInteger(e) && e >= 0 && e < this.count && this.humanZoneOf(this.kinds[e]) !== null
+    )
+  }
+
+  // 필드 밖 공 하나를 구역의 첫 빈 자리에 쉬는 상태(깨어 있음)로 놓는다. 빈 자리가 없으면 false
+  private place(e: number, zone: ReentryZone, free: (slot: Vec3, r: number) => boolean): boolean {
+    const slot = zone.slots.find((s) => free(s, this.radius[e]))
+    if (!slot) return false
+    this.pos.set([slot.x, slot.y, slot.z], 3 * e)
+    // [결정: 다시 넣은 공의 방향은 단위 사원수(공은 등방이라 물리에 영향이 없다)]
+    this.quat.set([1, 0, 0, 0], 4 * e)
+    this.vel.fill(0, 3 * e, 3 * e + 3)
+    this.omega.fill(0, 3 * e, 3 * e + 3)
+    this.out[e] = 0
+    this.asleep[e] = 0
+    this.sleepTimer[e] = 0
+    this.restTimer[e] = 0
+    this.outSince[e] = -1
+    this.moved = true
+    return true
+  }
+
+  // 사람 선수가 처음 넣은 공(humanWaiting)은 몇 번째인지와 남은 수를, 나갔다 돌아온 공은 POLLEN과 같은 안내를 낸다
+  private notifyHumanEntry(e: number, alliance: Alliance): void {
+    const kind = this.kinds[e]
+    if (!this.humanWaiting[e]) {
+      this.notify('elementReentered', { kind })
+      return
+    }
+    this.humanWaiting[e] = 0
+    let left = 0
+    let total = 0
+    for (const h of this.field.elements?.humanPlayer ?? []) if (h.kind === kind) total = h.count
+    for (let i = 0; i < this.count; i++) if (this.humanWaiting[i] && this.kinds[i] === kind) left++
+    this.notify('humanPlayerEntry', {
+      alliance,
+      entered: String(total - left),
+      left: String(left)
+    })
   }
 
   // 표시 상태를 다시 줄인다(틱마다). 줄인 값·표식이 바뀌었을 때만 revision이 는다. 지난번 뒤 아무 공도 움직이지 않았으면(모두
@@ -2322,6 +2382,11 @@ export class ElementWorld {
       this.zones.set(kind, zones)
     }
     return zones
+  }
+
+  // 사람 선수가 그 종류를 넣는 구역. 세계 설명에 묶음 humanPlayer가 없으면 null
+  private humanZoneOf(kind: SimElementKind): ReentryZone | null {
+    return this.humanZones.get(kind) ?? null
   }
 
   // 다시 넣을 자리(공 중심, 반지름 r)가 비었는지: 로봇 외곽 프리즘(높이 안이면 원–다각형), 로봇 충돌체, 다른 필드 안 공과 닿지

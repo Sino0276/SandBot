@@ -1,4 +1,4 @@
-import type { PlayEvent, PlayMatchOptions } from '../../shared/play'
+import type { PlayEvent, PlayHumanPlayerOptions, PlayMatchOptions } from '../../shared/play'
 import {
   SIDECAR_PROTOCOL_VERSION,
   type DeviceValues,
@@ -11,8 +11,14 @@ import { elementSpawns, restBodyFrames } from '../../shared/sim/elements/spawn'
 import type { MatchObserver } from '../../shared/sim/match/matchObserver'
 import { resolveSeason } from '../../shared/sim/seasons/seasons'
 import { PhysicsWorld, type PhysicsWorldOptions } from '../../shared/sim/world'
-import type { SimCollider, SimElementState, WorldSpec } from '../../shared/sim/worldSpec'
+import type {
+  SimCollider,
+  SimElementGroup,
+  SimElementState,
+  WorldSpec
+} from '../../shared/sim/worldSpec'
 import type { ValidRequest } from './launch'
+import { createSessionHumanPlayer } from './humanPlayer'
 import { sourceMapper } from './launch'
 import { createSessionMatch } from './match'
 import { SidecarSession, type SessionMatch } from './session'
@@ -55,7 +61,8 @@ const REQUEST: RunRequest = {
 export function validRequest(
   spec: WorldSpec | null,
   flavor: 'TeleOp' | 'Autonomous',
-  match: PlayMatchOptions | undefined
+  match: PlayMatchOptions | undefined,
+  humanPlayer?: PlayHumanPlayerOptions
 ): ValidRequest {
   return {
     runId: RUN_ID,
@@ -70,6 +77,7 @@ export function validRequest(
     configHash: null,
     settings: { speed: 'max', jitter: 0, seed: 0, autoStopAutonomous: true, batteryVoltage: 12.5 },
     ...(match === undefined ? {} : { match }),
+    ...(humanPlayer === undefined ? {} : { humanPlayer }),
     world: spec
   }
 }
@@ -81,6 +89,8 @@ export type MatchRunScript = {
   flavor?: 'TeleOp' | 'Autonomous'
   // PlayInitRequest.match(없으면 키 없음)
   match?: PlayMatchOptions
+  // PlayInitRequest.humanPlayer(6d-2, 없으면 키 없음)
+  humanPlayer?: PlayHumanPlayerOptions
   // 관측기를 바꾸는 훅(던지는 관측기 등)
   tamper?: (match: SessionMatch) => SessionMatch
   // START 명령 전에 보내는 init 틱 수(START는 그다음 틱의 답에 실린다)
@@ -133,9 +143,10 @@ export function driveMatchRun(script: MatchRunScript): MatchRunResult {
     stepped++
     return step(t, outputs)
   }
-  const request = validRequest(script.spec, flavor, script.match)
+  const request = validRequest(script.spec, flavor, script.match, script.humanPlayer)
   let sessionMatch = createSessionMatch(request, world)
   if (sessionMatch && script.tamper) sessionMatch = script.tamper(sessionMatch)
+  const humanPlayer = createSessionHumanPlayer(request, world)
   const clock = new FakeClock()
   const proc = new FakeProcess(true)
   const events: PlayEvent[] = []
@@ -153,7 +164,8 @@ export function driveMatchRun(script: MatchRunScript): MatchRunResult {
     },
     clock,
     world,
-    ...(sessionMatch ? { match: sessionMatch } : {})
+    ...(sessionMatch ? { match: sessionMatch } : {}),
+    ...(humanPlayer ? { humanPlayer } : {})
   })
   proc.line({ type: 'hello', protocol: SIDECAR_PROTOCOL_VERSION, runtime: 'test', java: '21' })
   proc.line({ type: 'compiled', ok: true, diagnostics: [], millis: 4 })
@@ -222,9 +234,12 @@ const FLOWER_9_AXIS = { x: -1.728254, y: -0.59418 }
 
 // A의 열두째 기준 해시 첫 장면과 같은 짐(공 장면만, 로봇은 움직이지 않는다): GARDEN·FLOWER·HIVE CELL 시작 배치, 빨강 HIVE의 위로
 // 향한 CELL에 3N+3P(셋째 POLLEN을 던져 한 번 넘어간다, TIP), FLOWER 9 위 0.7 m에서 NECTAR 하나를 떨어뜨림(G410, 소유·Bottom NECTAR)
-export function tipScene(): { spec: WorldSpec; options: PhysicsWorldOptions } {
+export function tipScene(groups: SimElementGroup[] = ['garden', 'flower', 'hiveCell']): {
+  spec: WorldSpec
+  options: PhysicsWorldOptions
+} {
   const spec = ballWorldSpec({
-    elements: { groups: ['garden', 'flower', 'hiveCell'], preloads: [] }
+    elements: { groups, preloads: [] }
   })
   const field = resolveSeason('biobuzz')
   const spawns = elementSpawns(field, spec.elements, spec.robot.start, restBodyFrames([]), [
@@ -239,8 +254,8 @@ export function tipScene(): { spec: WorldSpec; options: PhysicsWorldOptions } {
   return { spec, options: { elements: { initial } } }
 }
 
-export function tipWorld(): { world: PhysicsWorld; spec: WorldSpec } {
-  const { spec, options } = tipScene()
+export function tipWorld(groups?: SimElementGroup[]): { world: PhysicsWorld; spec: WorldSpec } {
+  const { spec, options } = tipScene(groups)
   return { world: new PhysicsWorld(spec, options), spec }
 }
 

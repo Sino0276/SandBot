@@ -439,6 +439,39 @@ describe('HIVE 넘어감 Console 줄(6b)', () => {
   })
 })
 
+// 6d-2: 사람 선수의 투입은 안내(info) 줄이고 몇 번째인지와 남은 수를 말한다
+describe('사람 선수 NECTAR Console 줄(6d-2)', () => {
+  it('투입·자리 막힘 문구가 ko·en으로 풀리고 info 수준이다', () => {
+    for (const alliance of ['red', 'blue'] as const) {
+      const entered = consoleEntry(
+        {
+          type: 'notice',
+          key: `sim.humanPlayerEntry.${alliance}`,
+          params: { alliance, entered: '2', left: '3' }
+        },
+        5_000_000,
+        'info'
+      )
+      const blocked = consoleEntry(
+        { type: 'notice', key: `sim.humanPlayerBlocked.${alliance}`, params: { alliance } },
+        5_000_000,
+        'info'
+      )
+      for (const translate of [t, tEn]) {
+        const text = entrySummary(entered, translate)
+        expect(text).toContain('NECTAR')
+        expect(text).toContain('2')
+        expect(text).toContain('3')
+        for (const line of [text, entrySummary(blocked, translate)]) {
+          expect(line).toContain('LOADING ZONE')
+          expect(line).not.toMatch(/\{\{|console\.notices/)
+        }
+      }
+      expect(consoleCounts([entered, blocked])).toEqual({ info: 2, warning: 0, error: 0 })
+    }
+  })
+})
+
 // 5: 몸체 충돌 겹침(simNotice collisionOverlap)의 Console 본문(spec-5 §5.7, K11)
 describe('collisionOverlap 본문', () => {
   const overlap = (

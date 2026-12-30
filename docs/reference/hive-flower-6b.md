@@ -90,12 +90,12 @@
 
 ### 1.1 6단계의 분할과 6b의 범위
 
-6단계(공)는 6a 공 물리 → **6b HIVE 넘어감·FLOWER 케이지·CELL 트레이** → 6c 센서·웹캠이 공을 봄 → 6d 점수·규칙 알림·사람 선수 NECTAR·AUTO→TELEOP 이어 가기로 나뉜다(사용자 결정 11/13. 6d는 다시 6d-1 점수·경기 시계·규칙 알림 → 6d-2 사람 선수 NECTAR → 6d-3 AUTO→TELEOP 이어 가기로 나뉘었고 6d-1은 `match-6d1.md`다).
+6단계(공)는 6a 공 물리 → **6b HIVE 넘어감·FLOWER 케이지·CELL 트레이** → 6c 센서·웹캠이 공을 봄 → 6d 점수·규칙 알림·사람 선수 NECTAR·AUTO→TELEOP 이어 가기로 나뉜다(사용자 결정 11/13. 6d는 다시 6d-1 점수·경기 시계·규칙 알림 → 6d-2 사람 선수 NECTAR → 6d-3 AUTO→TELEOP 이어 가기로 나뉘었고 6d-1은 `match-6d1.md`, 6d-2는 `human-player-6d2.md`다).
 
 | 6b에 있는 것                                                                                                              | 6b에 없는 것(뒤 단계·결정)                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | HIVE 한 축 동역학(중력 토크·두 멈춤·축 마찰), 넘어감 감지·횟수·알림, 공–HIVE 접촉                                         | 점수·규칙 알림(점수·G410·G407 근사는 6d-1: `match-6d1.md`. G417 위로 향한 CELL에만 LAUNCH 등은 6d-1에도 없다)·HIVE 넘어감 시각 기록(6d-1도 월드에는 넣지 않았고 관측기 `tip` 사건의 틱 시각만 있다) |
-| CELL 트레이(밑판·옆벽·지붕·Back Skin·리브·Base Tube·받침, 입구 열림)가 공을 담고 넘어간 뒤 쏟아 냄                        | 사람 선수 NECTAR(넘어갈 때마다 하나, 6d-2)·AUTO→TELEOP 이어 가기(6d-3)                                                                                                                              |
+| CELL 트레이(밑판·옆벽·지붕·Back Skin·리브·Base Tube·받침, 입구 열림)가 공을 담고 넘어간 뒤 쏟아 냄                        | 사람 선수 NECTAR(넘어갈 때마다 하나, 6d-2 `human-player-6d2.md`)·AUTO→TELEOP 이어 가기(6d-3)                                                                                                        |
 | FLOWER 케이지(고리 셋·NECTAR 턱·관 넷·압출재·브래킷·백스톱): 공은 안에 쌓이고 로봇 인테이크가 아래 회수 구멍으로 꺼냄     | FLOWER 득점 부피(위 고리–가운데 고리 사이)·CELL에 남은 공 세기(6d-1이 `[가정]`으로 정했다: `match-6d1.md` 2절)                                                                                      |
 | 시작 배치 `flower`(FLOWER마다 POLLEN 4개)·`hiveCell`(위로 향한 CELL마다 NECTAR 3개), 세계 설명 v8                         | HIVE·CELL 트레이·FLOWER 케이지 부품을 센서·웹캠이 봄(6c도 넣지 않았다: 4c 광선·4d 가림은 봉투 상자와 표시 전용 CELL 그대로이고 6c는 **공만** 더했다, `ball-rays-6c.md`)                             |
 | 웹캠 태그가 HIVE 각을 프레임마다 따름, 씬 뷰 HIVE 움직임·잔상, Field 인스펙터 HIVE 줄, 기준 해시 여덟째 다시 잼·열째 새로 | 로봇이 HIVE에 닿는 것(로봇 몸체는 HIVE에 닿지 않음: 사용자 결정), 댐퍼 행정·힘 모델                                                                                                                 |
@@ -395,7 +395,7 @@ FLOWER 구조물 9–12 각각이 부품 70개를 갖는다(로봇 조각 15 + �
 
 ## 7. 시작 배치 묶음 `flower`·`hiveCell`
 
-세계 설명 v8이 `elements.groups`에 `'flower'`·`'hiveCell'`을 받는다(`ELEMENT_GROUPS` = `['garden', 'flower', 'hiveCell']`, 렌더러 `RUN_ELEMENT_GROUPS`가 따른다). 사람 선수(`humanPlayer`)는 6d다.
+세계 설명 v8이 `elements.groups`에 `'flower'`·`'hiveCell'`을 받는다(`ELEMENT_GROUPS` = `['garden', 'flower', 'hiveCell']`, 렌더러 `RUN_ELEMENT_GROUPS`가 따른다). 사람 선수(`humanPlayer`)는 6d-2가 더했다(판 9, `RUN_ELEMENT_GROUPS`는 그대로 셋: `human-player-6d2.md`).
 
 ### 7.1 레이아웃 순서(`BIOBUZZ_FIELD.elements.layout`, 36개)
 
@@ -709,13 +709,13 @@ HIVE 부품에 닿은 깨어 있는 공의 접촉 행(법선·접선 둘)에는 
 
 ### 13.1 세계 설명 v8(`worldSpec.ts`)
 
-| 항목           | 내용                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 판             | `WORLD_SPEC_VERSION` 8(주석: "8: 경기 요소 묶음 flower·hiveCell, HIVE 동역학(6b)"). v7 이하는 받지 않는다(렌더러·메인은 같은 빌드, 시험 `worldSpec.test.ts`) |
-| 모양           | v7과 같다. `elements.groups`가 받는 값이 `garden`·`flower`·`hiveCell`로 늘었다(`ELEMENT_GROUPS`, `MAX_WORLD_ELEMENTS` 64·`MAX_PRELOADS` 4 그대로)            |
-| 공 수 검사     | 고른 묶음의 배치 가운데 `placementActive(entry, spec.field.hiveTipped)`인 것 + 프리로드 ≤ 64                                                                 |
-| `SimHiveState` | `{ angle, angularVelocity, asleep, tips }`(같은 파일, 9.10절)                                                                                                |
-| 바뀌지 않은 것 | `PROJECT_VERSION` 14, 사이드카 프로토콜 4, `MESH_CACHE_TAG` `model-v5`, 개인 설정 키                                                                         |
+| 항목           | 내용                                                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 판             | `WORLD_SPEC_VERSION` 8(주석: "8: 경기 요소 묶음 flower·hiveCell, HIVE 동역학(6b)"). v7 이하는 받지 않는다. 6d-2부터 판 9다(묶음 `humanPlayer`)(렌더러·메인은 같은 빌드, 시험 `worldSpec.test.ts`) |
+| 모양           | v7과 같다. `elements.groups`가 받는 값이 `garden`·`flower`·`hiveCell`로 늘었다(`ELEMENT_GROUPS`, `MAX_WORLD_ELEMENTS` 64·`MAX_PRELOADS` 4 그대로)                                                 |
+| 공 수 검사     | 고른 묶음의 배치 가운데 `placementActive(entry, spec.field.hiveTipped)`인 것 + 프리로드 ≤ 64                                                                                                      |
+| `SimHiveState` | `{ angle, angularVelocity, asleep, tips }`(같은 파일, 9.10절)                                                                                                                                     |
+| 바뀌지 않은 것 | `PROJECT_VERSION` 14, 사이드카 프로토콜 4, `MESH_CACHE_TAG` `model-v5`, 개인 설정 키                                                                                                              |
 
 ### 13.2 `gameState` 이벤트·알림(`play.ts`, `gameState.ts`)
 
@@ -765,7 +765,7 @@ HIVE 부품에 닿은 깨어 있는 공의 접촉 행(법선·접선 둘)에는 
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hiveState` 문구 | 이름 "HIVE 시작 상태", 선택지 "넘어가지 않음"·"넘어감"(i18n `…hiveStart`). 도움말: 개인 설정이라 프로젝트에 저장되지 않고 다음 INIT부터 적용되며, 실행 중에는 CELL에 들어간 공이 HIVE를 넘길 수 있고 경기 요소(공)를 끄면 HIVE는 이 상태로 고정이다. 환경 설정 › 시뮬레이션과 Field 인스펙터의 같은 값                                                                                       |
 | HIVE 지금·끝 줄  | 필드를 잠근 경기 요소 실행 중: "{{hive}}: 지금 {{angle}}° · 넘어간 횟수 {{tips}}"(`field.inspector.hiveNow`). STOP 뒤 다음 INIT까지: "{{hive}}: 끝날 때 {{angle}}° · 넘어간 횟수 {{tips}}"(`hiveEnd`). 각은 0.1° 정수로 줄여 보이는 글자가 바뀔 때만 다시 그린다(`hiveStatusKey`·`useShallow`). 끝 줄은 `lastRunElements.hives`(전체 정밀도)가 이 실행의 것이면 그것, 없으면 `ghostGame`이다 |
-| 경기 요소 구역   | 묶음별 공 수가 살아난다: `garden` 8, `flower` 16, `hiveCell`은 보이는 HIVE 시작 상태(잠근 실행이면 실행의 것)로 `placementActive`인 것(6). 아직 없는 묶음은 `humanPlayer`(6d)뿐                                                                                                                                                                                                              |
+| 경기 요소 구역   | 묶음별 공 수가 살아난다: `garden` 8, `flower` 16, `hiveCell`은 보이는 HIVE 시작 상태(잠근 실행이면 실행의 것)로 `placementActive`인 것(6). `humanPlayer`는 6d-2가 살렸다(10)                                                                                                                                                                                                                 |
 | 편집 중 공       | `ElementsView`의 `editElementLayers`가 시즌 배치(`garden`·`flower`·`hiveCell`)를 지금 `hiveState`로 놓는다. 팀 프리로드 자리와 자동 자리는 6a 그대로                                                                                                                                                                                                                                         |
 | CAD 안내         | 필드 CAD 구역의 "넘어간 HIVE는 단순 CELL·태그로 겹쳐 보입니다" 줄은 넘어간 채 시작하거나 경기 요소를 켠 실행 중(HIVE가 움직일 수 있을 때)에 보인다                                                                                                                                                                                                                                           |
 
@@ -888,7 +888,7 @@ HIVE 부품에 닿은 깨어 있는 공의 접촉 행(법선·접선 둘)에는 
 | 6c(끝남)        | HIVE·CELL 트레이·FLOWER 케이지를 4c 광선·4d 가림에 넣을지는 **넣지 않기로** 정했다(사용자 결정 "공만": FLOWER는 봉투 상자 `sensed`·`occludes`, CELL은 표시만 그대로). 공 구 층은 `ElementWorld.rayLayer()`(`tickState()`와 같은 내용, 복사 없음)로 센서·카메라가 본다. 컬러 센서는 공 재질을 읽고 트레이 재질은 읽지 않는다(`ball-rays-6c.md`)        |
 | 6d-1(끝남)      | HIVE `tips`(횟수)는 있으나 넘어간 시각·누구의 공이었는지는 없다. 6d-1은 `hiveSnapshot`을 바꾸지 않고(열째 해시 그대로) 관측기가 `tips` 증가를 TIP으로 세며 `tip` 사건에 그 틱의 시각을 적는다(받는 얼라이언스는 HIVE 색 `[가정]`). 누구의 공이었는지는 여전히 없다                                                                                    |
 | 6d-1(끝남)      | FLOWER 득점 부피(위 고리–가운데 고리 사이)는 6d-1이 `[가정]`으로 정했다(`match-6d1.md` 2.1절). Q&A 30의 질문자가 "4.03 in 원기둥, CAD Reference 10-4"를 인용하고(답은 아님) FIRST가 Onshape 요소 'FLOWER Scoring Volume'을 낸다(API가 인증을 요구해 읽지 못함). 공 위치로 센다(`matchView().balls`)                                                   |
-| 6d-1(끝남)·6d-2 | CELL에 남은 공(넘어간 뒤 쏟아지지 않은 공)은 6d-1이 센다(공 중심이 트레이 공간 안, `[가정]`). 사람 선수 NECTAR(HIVE가 넘어갈 때마다 하나)는 6d-2, G417 등 나머지 규칙 알림은 6d-1에도 없다                                                                                                                                                            |
+| 6d-1(끝남)·6d-2 | CELL에 남은 공(넘어간 뒤 쏟아지지 않은 공)은 6d-1이 센다(공 중심이 트레이 공간 안, `[가정]`). 사람 선수 NECTAR(HIVE가 넘어갈 때마다 하나)는 6d-2(끝남: `human-player-6d2.md`), G417 등 나머지 규칙 알림은 6d-1에도 없다                                                                                                                               |
 | 6d-3            | AUTO → TELEOP 이어 가기: 공 상태 `final`(`elementSnapshot`) + HIVE 상태 `finalHives`(`hiveSnapshot`)로 `ElementWorldOptions.initial`·`initialHives`를 채운다. 풀어야 할 것: (1) HIVE가 멈춤에서 쉬는 상태로만 이어 갈 수 있다(`restStop` 없음), (2) 6a의 짝별 peak·되찾기 표시가 `elementSnapshot()`에 없어 되찾는 중인 공은 튄다(`balls-6a.md` 20절) |
 
 ---

@@ -210,6 +210,8 @@ export type PlayRunField = {
   season: SeasonId
   hiveTipped: readonly [boolean, boolean]
   gameElements?: boolean
+  // 사람 선수 NECTAR 투입(6d-2)을 켰는지(INIT 때의 개인 설정, 경기 요소를 끄면 뜻이 없다). 없으면 꺼짐
+  humanPlayer?: boolean
 }
 
 // newRun에 field를 넘기지 않으면 쓰는 값('none' 시즌, HIVE 시작 상태)
@@ -837,6 +839,19 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
             {
               type: 'notice',
               key: `sim.hiveTip.${event.params.hive === 'blue' ? 'blue' : 'red'}`,
+              params: { ...event.params }
+            },
+            event.tNanos,
+            'info'
+          )
+        ])
+      // 사람 선수의 투입(6d-2)도 안내다. params.alliance로 문구를 고른다
+      if (event.code === 'humanPlayerEntry' || event.code === 'humanPlayerBlocked')
+        return withEntries(data, [
+          consoleEntry(
+            {
+              type: 'notice',
+              key: `sim.${event.code}.${event.params.alliance === 'blue' ? 'blue' : 'red'}`,
               params: { ...event.params }
             },
             event.tNanos,

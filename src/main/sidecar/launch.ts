@@ -15,9 +15,11 @@ import {
   type OpModeFlavor,
   type PlayInitRequest,
   type PlayInitResult,
+  type PlayHumanPlayerOptions,
   type PlayMatchOptions,
   type PlaySettings
 } from '../../shared/play'
+import { MAX_HUMAN_PLAYER_DELAY } from '../../shared/sim/match/humanPlayer'
 import { parseWorldSpec, type WorldSpec } from '../../shared/sim/worldSpec'
 import {
   DEFAULT_STALL_MILLIS,
@@ -125,6 +127,8 @@ export type ValidRequest = {
   settings: PlaySettings
   // 경기 관측기 설정(6d-1). 요청에 없으면 키가 없다(점수를 세지 않는다)
   match?: PlayMatchOptions
+  // 사람 선수 투입 설정(6d-2). 요청에 없으면 키가 없다(투입하지 않는다)
+  humanPlayer?: PlayHumanPlayerOptions
   world: WorldSpec | null
 }
 
@@ -140,6 +144,16 @@ export function parseMatchOptions(value: unknown): PlayMatchOptions | null {
   if (alliance !== 'red' && alliance !== 'blue') return null
   if (typeof scoring !== 'boolean' || typeof stopTeleopAtEnd !== 'boolean') return null
   return { alliance, scoring, stopTeleopAtEnd }
+}
+
+// 사람 선수 투입 설정(6d-2): 지연(초) 하나뿐이고 범위 밖·모르는 키는 받지 않는다
+export function parseHumanPlayerOptions(value: unknown): PlayHumanPlayerOptions | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  if (Object.keys(value).join() !== 'delaySeconds') return null
+  const { delaySeconds } = value as Record<string, unknown>
+  if (typeof delaySeconds !== 'number') return null
+  if (!(delaySeconds >= 0 && delaySeconds <= MAX_HUMAN_PLAYER_DELAY)) return null
+  return { delaySeconds }
 }
 
 // 등록기 OpMode의 DS 이름: 1–200자, 제어 문자 없음(OpModeMeta는 이름을 그대로 쓴다)
@@ -169,7 +183,8 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
   const bad = (what: string): Failure => failure('notAllowed', `invalid request: ${what}`)
   if (typeof input !== 'object' || input === null) return bad('not an object')
   const request = input as Partial<Record<keyof PlayInitRequest, unknown>>
-  const { runId, root, opMode, configPath, configHash, settings, match, world } = request
+  const { runId, root, opMode, configPath, configHash, settings, match, humanPlayer, world } =
+    request
   if (typeof runId !== 'string' || !RUN_ID.test(runId)) return bad('runId')
   if (typeof root !== 'string' || root === '') return bad('root')
   if (typeof opMode !== 'object' || opMode === null) return bad('opMode')
@@ -211,6 +226,8 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
   // 없으면 점수를 세지 않는다(예전 요청과 같다). null·모르는 키·틀린 형식은 받지 않는다
   const parsedMatch = match === undefined ? null : parseMatchOptions(match)
   if (match !== undefined && parsedMatch === null) return bad('match')
+  const parsedHuman = humanPlayer === undefined ? null : parseHumanPlayerOptions(humanPlayer)
+  if (humanPlayer !== undefined && parsedHuman === null) return bad('humanPlayer')
   const parsedWorld = world === undefined || world === null ? null : parseWorldSpec(world)
   if (typeof parsedWorld === 'string') return bad(`world: ${parsedWorld}`)
   return {
@@ -221,6 +238,7 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
     configHash: configHash ?? null,
     settings: { speed, jitter, seed, autoStopAutonomous, batteryVoltage },
     ...(parsedMatch === null ? {} : { match: parsedMatch }),
+    ...(parsedHuman === null ? {} : { humanPlayer: parsedHuman }),
     world: parsedWorld
   }
 }

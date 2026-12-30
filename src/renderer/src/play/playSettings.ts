@@ -6,6 +6,10 @@ import {
   type PlaySettings,
   type PlaySpeed
 } from '../../../shared/play'
+import {
+  DEFAULT_HUMAN_PLAYER_DELAY,
+  MAX_HUMAN_PLAYER_DELAY
+} from '../../../shared/sim/match/humanPlayer'
 import type { Alliance } from '../../../shared/sim/seasons/fieldSpec'
 
 // 실행(Play)의 개인 설정. 모두 렌더러 localStorage에 둔다(프로젝트 파일·생성 코드와 관계없다).
@@ -34,6 +38,9 @@ export type HiveState = { red: HiveSide; blue: HiveSide }
 // 시계·규칙 알림)에 쓰는 로봇의 얼라이언스(기본 빨강), 점수·경기 시계 켜기(기본 켬), TeleOp를 경기 끝(2:00)에 자동 STOP(기본
 // 끔, 예전 동작 그대로). 모두 렌더러 전용이고 메인에는 INIT의 PlayInitRequest.match로만 간다(runSettings는 다섯 키 그대로).
 // 환경 설정 › 시뮬레이션(얼라이언스·점수·자동 정지)과 Field 인스펙터(얼라이언스)에서 바꾼다.
+// humanPlayer·humanPlayerDelay(6d-2, 사용자 결정 2026-12-31): 사람 선수의 NECTAR 자동 투입(기본 켬)과 공 하나를 넣는 데 걸리는
+// 시간(초, 기본 3). 렌더러 전용이고 메인에는 세계 설명 묶음 humanPlayer와 PlayInitRequest.humanPlayer로만 간다. 점수를 꺼도
+// 동작하고, 경기 요소(공)를 끄면 쓰지 않는다.
 export type RendererPlaySettings = PlaySettings & {
   hiveState: HiveState
   sensorNoise: boolean
@@ -41,6 +48,8 @@ export type RendererPlaySettings = PlaySettings & {
   alliance: Alliance
   matchScore: boolean
   autoStopTeleop: boolean
+  humanPlayer: boolean
+  humanPlayerDelay: number
 }
 
 export const DEFAULT_PLAY_SETTINGS: RendererPlaySettings = {
@@ -58,7 +67,10 @@ export const DEFAULT_PLAY_SETTINGS: RendererPlaySettings = {
   // 기본은 빨강·켬·끔(6d-1)
   alliance: 'red',
   matchScore: true,
-  autoStopTeleop: false
+  autoStopTeleop: false,
+  // 기본은 켬·3초(6d-2)
+  humanPlayer: true,
+  humanPlayerDelay: DEFAULT_HUMAN_PLAYER_DELAY
 }
 
 // Hub 타이밍 오차의 상한(±50%). 이보다 크면 결과가 실제 허브와 너무 달라진다.
@@ -113,6 +125,12 @@ export function clampBatteryVoltage(value: number): number {
   return Math.min(MAX_BATTERY_VOLTAGE, Math.max(MIN_BATTERY_VOLTAGE, value))
 }
 
+// 사람 선수 투입 지연(초)을 설정 범위로. 수가 아니면 기본값.
+export function clampHumanPlayerDelay(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_HUMAN_PLAYER_DELAY
+  return Math.min(MAX_HUMAN_PLAYER_DELAY, Math.max(0, value))
+}
+
 export function clampSeed(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_PLAY_SETTINGS.seed
   return Math.min(MAX_SEED, Math.max(-MAX_SEED, Math.trunc(value)))
@@ -151,12 +169,18 @@ export function parsePlaySettings(value: unknown): RendererPlaySettings {
     // 참일 때만 켬
     alliance: saved.alliance === 'blue' ? 'blue' : 'red',
     matchScore: saved.matchScore !== false,
-    autoStopTeleop: saved.autoStopTeleop === true
+    autoStopTeleop: saved.autoStopTeleop === true,
+    // 6d-2: 거짓일 때만 끔, 지연은 범위로 자른다(없으면 기본값)
+    humanPlayer: saved.humanPlayer !== false,
+    humanPlayerDelay:
+      typeof saved.humanPlayerDelay === 'number'
+        ? clampHumanPlayerDelay(saved.humanPlayerDelay)
+        : DEFAULT_HUMAN_PLAYER_DELAY
   }
 }
 
 // 실행 요청(PlayInitRequest.settings)에 싣는 공유 설정 다섯 키(렌더러 전용 hiveState·sensorNoise·gameElements·alliance·
-// matchScore·autoStopTeleop은 빼고)
+// matchScore·autoStopTeleop·humanPlayer·humanPlayerDelay는 빼고)
 export function runSettings(settings: PlaySettings): PlaySettings {
   return {
     speed: settings.speed,

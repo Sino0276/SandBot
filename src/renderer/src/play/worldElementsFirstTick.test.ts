@@ -385,6 +385,57 @@ describe('6a 통합: Preload Slot·Cylinder Collider 씬 → 빌더 → JSON →
     })
   }
 
+  it('사람 선수(6d-2): 설정을 켠 실행만 목록 끝에 NECTAR 열 개가 필드 밖으로 생기고, 넣으면 화면의 공이 하나 는다', () => {
+    const field: PlayRunField = { ...FIELD, humanPlayer: true }
+    const result = build(intakeScene(), field)
+    expect(result.warnings.map((w) => w.key)).toEqual([])
+    const spec = reparse(result.spec!)
+    expect(spec.elements!.groups).toEqual(['garden', 'flower', 'hiveCell', 'humanPlayer'])
+    const without = build(intakeScene()).spec!
+    expect(without.elements!.groups).not.toContain('humanPlayer')
+
+    // 든 공은 배치·프리로드 뒤 번호라 앞의 공은 그대로다
+    const run = runElementsOf(result.spec)!
+    const base = runElementsOf(without)!
+    expect(run.spawns.slice(0, N + 4)).toEqual(base.spawns)
+    const held = run.spawns.slice(N + 4)
+    expect(held.map((s) => s.kind)).toEqual([
+      ...Array(5).fill('nectarRed'),
+      ...Array(5).fill('nectarBlue')
+    ])
+    expect(held.every((s) => s.out)).toBe(true)
+
+    const world = new PhysicsWorld(spec)
+    world.step(0, {})
+    expect(world.elementSnapshot()).toEqual(run.spawns)
+    const data: PlayData = {
+      ...initialPlayData(),
+      run: newRun({
+        runId: 'run-1',
+        root: '/p',
+        opMode: OPMODE,
+        robotId: 'R',
+        configPath: null,
+        speed: 1,
+        paused: false,
+        field,
+        elements: run
+      })
+    }
+    const shownBalls = (t: number): number => {
+      const next = { ...data, ...applyPlayEvent(data, gameEvent(t, world.gameState()!)) }
+      return runElementBalls(run, next.simGame).length
+    }
+    expect(shownBalls(0)).toBe(N + 4)
+    world.setHumanEntries([N + 4])
+    for (let k = 1; k < 5; k++) world.step(k * TICK, {})
+    expect(world.elementSnapshot()![N + 4].out).toBe(false)
+    expect(shownBalls(4 * TICK)).toBe(N + 5)
+    expect(world.drainNotices().map((n) => [n.code, n.params])).toEqual([
+      ['humanPlayerEntry', { alliance: 'red', entered: '1', left: '4' }]
+    ])
+  })
+
   it('짧게 돌리면 롤러가 빨강 GARDEN 공을 물어 끌고 나오고, 프리로드는 바구니에, 파랑 GARDEN은 잠든 채다', () => {
     const objects = intakeScene()
     const result = build(objects)

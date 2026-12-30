@@ -696,6 +696,14 @@ const ko = {
       gameElements: '경기 요소(공)',
       gameElementsHint:
         'POLLEN·NECTAR 공을 시뮬레이션합니다(시즌 시작 배치와 로봇 프리로드). 끄면 공 없이 실행합니다. 시즌에 경기 요소가 없으면 쓰지 않습니다. Field 인스펙터의 같은 칸과 같은 값입니다.',
+      // 6d-2: 사람 선수의 NECTAR 자동 투입
+      humanPlayer: '사람 선수 NECTAR 자동 투입',
+      humanPlayerHint:
+        '얼라이언스마다 NECTAR 5개를 들고 시작해, 자기 색 HIVE가 넘어갈 때마다 하나, TeleOp 남은 시간이 60초 이하면 나머지를 모두 자기 LOADING ZONE에 넣습니다. 필드 밖으로 나간 NECTAR도 3초 뒤 다시 넣습니다. 두 얼라이언스에 같이 적용되고, 점수를 꺼도 동작합니다. 경기 요소(공)를 끄면 적용되지 않습니다.',
+      humanPlayerDelay: '투입 지연',
+      humanPlayerDelayHint:
+        '공 하나를 넣는 데 걸리는 시간입니다(0–{{max}}초, 여러 개면 공마다 걸립니다). 공식 규정에는 시간이 없어 기본 3초는 가정값입니다.',
+      secondsUnit: '초',
       // 6d-1: 경기 관측기(점수·경기 시계·규칙 알림). Field 인스펙터 '경기' 구역의 얼라이언스 칸과 같은 값
       match: '경기',
       alliance: '로봇의 얼라이언스',
@@ -1107,14 +1115,16 @@ const ko = {
           pollen:
             'POLLEN이 필드 밖으로 나갔습니다. 3초 뒤 경기 요원이 가까운 LOADING ZONE에 다시 넣습니다(실행마다 한 번).',
           nectarRed:
-            '빨강 NECTAR가 필드 밖으로 나갔습니다. 시뮬레이터는 아직 다시 넣지 않습니다(사람 선수 몫, 실행마다 한 번).',
+            '빨강 NECTAR가 필드 밖으로 나갔습니다. 사람 선수 투입을 켰으면 3초 뒤 빨강 LOADING ZONE에 다시 넣고, 껐으면 밖에 남습니다(실행마다 한 번).',
           nectarBlue:
-            '파랑 NECTAR가 필드 밖으로 나갔습니다. 시뮬레이터는 아직 다시 넣지 않습니다(사람 선수 몫, 실행마다 한 번).'
+            '파랑 NECTAR가 필드 밖으로 나갔습니다. 사람 선수 투입을 켰으면 3초 뒤 파랑 LOADING ZONE에 다시 넣고, 껐으면 밖에 남습니다(실행마다 한 번).'
         },
         elementReentered: {
           pollen: '경기 요원이 필드 밖 POLLEN을 LOADING ZONE에 다시 넣었습니다(실행마다 한 번).',
-          nectarRed: '필드 밖 빨강 NECTAR를 LOADING ZONE에 다시 넣었습니다(실행마다 한 번).',
-          nectarBlue: '필드 밖 파랑 NECTAR를 LOADING ZONE에 다시 넣었습니다(실행마다 한 번).'
+          nectarRed:
+            '빨강 사람 선수가 필드 밖 NECTAR를 LOADING ZONE에 다시 넣었습니다(실행마다 한 번).',
+          nectarBlue:
+            '파랑 사람 선수가 필드 밖 NECTAR를 LOADING ZONE에 다시 넣었습니다(실행마다 한 번).'
         },
         elementCrushed:
           '공이 반지름의 30 %(가정한 딱딱한 심) 넘게 눌렸습니다. 실제 공은 찌그러질 수 있습니다. 롤러 간격을 넓히세요(실행마다 한 번).',
@@ -1126,6 +1136,15 @@ const ko = {
         hiveTip: {
           red: '빨강 HIVE가 넘어갔습니다(실행마다 한 번 알림).',
           blue: '파랑 HIVE가 넘어갔습니다(실행마다 한 번 알림).'
+        },
+        // 6d-2: 사람 선수의 NECTAR 투입(안내, params.alliance로 고른다)
+        humanPlayerEntry: {
+          red: '빨강 사람 선수가 NECTAR를 LOADING ZONE에 넣었습니다({{entered}}번째, 남은 {{left}}개).',
+          blue: '파랑 사람 선수가 NECTAR를 LOADING ZONE에 넣었습니다({{entered}}번째, 남은 {{left}}개).'
+        },
+        humanPlayerBlocked: {
+          red: '빨강 LOADING ZONE이 로봇이나 공으로 막혀 사람 선수가 자리가 빌 때까지 기다립니다(실행마다 한 번).',
+          blue: '파랑 LOADING ZONE이 로봇이나 공으로 막혀 사람 선수가 자리가 빌 때까지 기다립니다(실행마다 한 번).'
         },
         dashCamera:
           'FTC Dashboard 카메라 스트림(startCameraStream)은 시뮬레이션하지 않습니다. 호출은 아무것도 하지 않습니다.',
@@ -2533,10 +2552,10 @@ const ko = {
           humanPlayer: '사람 선수 NECTAR'
         },
         count: '{{count}}개',
-        deferred: '아직 없음({{stage}} 단계)',
+        humanPlayerDelay: '투입 지연(초)',
         preloads: '로봇 프리로드',
         robotLine: '{{robot}}: {{source}}',
-        running: '실행 중: 공 {{count}}개',
+        running: '실행 중: 필드에 공 {{count}}개로 시작함',
         runningOff: '실행 중: 공 없이 실행함',
         off: '꺼져 있어 다음 실행에 공이 없습니다.'
       },

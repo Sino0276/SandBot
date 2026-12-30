@@ -12,6 +12,7 @@ import {
   buildRunRequest,
   isBinaryNameOf,
   javaArgs,
+  parseHumanPlayerOptions,
   parseMatchOptions,
   prepareRun,
   readSidecarFiles,
@@ -165,6 +166,39 @@ describe('validateRequest', () => {
         ok: false,
         code: 'notAllowed',
         detail: 'invalid request: match'
+      })
+    }
+  })
+
+  it('사람 선수 투입 설정(6d-2)은 지연(0–30초) 하나뿐이고 없으면 키가 없다', () => {
+    for (const delaySeconds of [0, 3, 2.5, 30]) {
+      expect(parseHumanPlayerOptions({ delaySeconds })).toEqual({ delaySeconds })
+      expect(valid(request({ humanPlayer: { delaySeconds } }))).toMatchObject({
+        humanPlayer: { delaySeconds }
+      })
+    }
+    expect('humanPlayer' in valid(request())).toBe(false)
+    expect('humanPlayer' in valid(request({ humanPlayer: undefined }))).toBe(false)
+    const bad: unknown[] = [
+      null,
+      3,
+      [],
+      {},
+      { delaySeconds: 3, extra: 1 },
+      { delaySeconds: '3' },
+      { delaySeconds: -0.1 },
+      { delaySeconds: 30.1 },
+      { delaySeconds: NaN },
+      { delaySeconds: Infinity },
+      { delay: 3 },
+      Object.create({ delaySeconds: 3 })
+    ]
+    for (const value of bad) {
+      expect(parseHumanPlayerOptions(value)).toBeNull()
+      expect(validateRequest(request({ humanPlayer: value as never }))).toMatchObject({
+        ok: false,
+        code: 'notAllowed',
+        detail: 'invalid request: humanPlayer'
       })
     }
   })

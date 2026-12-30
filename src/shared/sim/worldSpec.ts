@@ -7,7 +7,7 @@
 import { isCameraModelId, type CameraModelId } from './cameraData'
 import { symmetricEigen3 } from './drivetrain'
 import { canonicalHull, HULL_MAX_COORD, MAX_HULL_POINTS } from './hull'
-import { placementActive, type SeasonId } from './seasons/fieldSpec'
+import { humanPlayerCount, placementActive, type SeasonId } from './seasons/fieldSpec'
 import { isSeasonId, resolveSeason } from './seasons/seasons'
 
 // 4: 시즌 field({ season, hiveTipped }), robot.height, 거리·컬러 센서 목록(4c), 잡음(4c·4d)을 더함(spec-4ab §3)
@@ -19,7 +19,9 @@ import { isSeasonId, resolveSeason } from './seasons/seasons'
 // 8: 경기 요소 묶음 flower·hiveCell, HIVE 동역학(6b, spec-6b §7). 모양은 7과 같고 elements.groups에 받는 값이 늘었다. 공 수는
 //    시작 HIVE 상태(field.hiveTipped)로 거른 배치로 센다(hiveCell은 시작 상태로 위를 보는 CELL만). HIVE는 경기 요소가 있는
 //    세계에서만 움직인다
-export const WORLD_SPEC_VERSION = 8
+// 9: 경기 요소 묶음 humanPlayer(6d-2, spec-6d2 §2). 모양은 8과 같고, 이 묶음이 있으면 얼라이언스마다 사람 선수가 든 NECTAR
+//    (FieldElements.humanPlayer)가 필드 밖에서 기다리는 공으로 목록 끝에 생긴다. 공 수에도 센다
+export const WORLD_SPEC_VERSION = 9
 
 // 한도(메인 검증)
 export const MAX_WORLD_MOTORS = 64
@@ -65,8 +67,9 @@ export const MIN_CYLINDER_SEGMENT = MIN_CYLINDER_HEIGHT / 2
 export const MAX_WORLD_ELEMENTS = 64
 export const MAX_PRELOADS = 4
 export const ELEMENT_KINDS = ['pollen', 'nectarRed', 'nectarBlue'] as const
-// 시즌 배치 묶음: GARDEN(6a), FLOWER 안 POLLEN·위를 보는 HIVE CELL의 NECTAR(6b). 6d가 'humanPlayer'를 더한다
-export const ELEMENT_GROUPS = ['garden', 'flower', 'hiveCell'] as const
+// 시즌 배치 묶음: GARDEN(6a), FLOWER 안 POLLEN·위를 보는 HIVE CELL의 NECTAR(6b), 사람 선수가 든 NECTAR(6d-2: 배치 자리가 아니라
+// FieldElements.humanPlayer의 수만큼 필드 밖에서 기다린다)
+export const ELEMENT_GROUPS = ['garden', 'flower', 'hiveCell', 'humanPlayer'] as const
 
 export type Vec2 = { x: number; y: number }
 export type Vec3 = { x: number; y: number; z: number }
@@ -1003,8 +1006,8 @@ function preload(value: unknown, what: string, jointCount: number): SimPreloadSp
 }
 
 // 경기 요소 칸: 묶음은 유일한 아는 값, 시즌에 경기 요소가 있고(FieldSpec.elements), 그 시즌이 프리로드 종류를 알며, 생길 공
-// (고른 묶음의 배치 중 시작 HIVE 상태로 생기는 것(placementActive, elementSpawns와 같은 규칙) + 프리로드)이 MAX_WORLD_ELEMENTS
-// 이하다
+// (고른 묶음의 배치 중 시작 HIVE 상태로 생기는 것(placementActive, elementSpawns와 같은 규칙) + 프리로드 + 사람 선수 NECTAR)이
+// MAX_WORLD_ELEMENTS 이하다
 function elements(
   value: unknown,
   season: SeasonId,
@@ -1025,7 +1028,9 @@ function elements(
   const spawned =
     data.layout.filter(
       (entry) => groups.includes(entry.group) && placementActive(entry, hiveTipped)
-    ).length + preloads.length
+    ).length +
+    preloads.length +
+    (groups.includes('humanPlayer') ? humanPlayerCount(data) : 0)
   if (spawned > MAX_WORLD_ELEMENTS) fail('elements: too many')
   return { groups, preloads }
 }

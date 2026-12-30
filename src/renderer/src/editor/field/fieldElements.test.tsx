@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { OpModeInfo } from '../../../../shared/play'
 import { placementActive, type FieldSpec } from '../../../../shared/sim/seasons/fieldSpec'
 import { resolveSeason } from '../../../../shared/sim/seasons/seasons'
+import type { SimElementState } from '../../../../shared/sim/worldSpec'
 import ko from '../../i18n/locales/ko'
 import { DEFAULT_PLAY_SETTINGS } from '../../play/playSettings'
 import { newRun, usePlayStore } from '../../play/playStore'
@@ -16,7 +17,7 @@ import { useSceneVisibilityStore } from '../sceneVisibility'
 import FieldElementsSection from './FieldElementsSection'
 import FieldInspector from './FieldInspector'
 
-// Field 인스펙터 '경기 요소' 구역(6a): 공 켜기(개인 실행 설정), 묶음별 공 수(6d 묶음은 단계), 실행의 공 수, 로봇 프리로드 출처.
+// Field 인스펙터 '경기 요소' 구역(6a): 공 켜기(개인 실행 설정), 묶음별 공 수, 사람 선수 켜기·지연(6d-2), 실행의 공 수, 로봇 프리로드 출처.
 
 vi.hoisted(() => {
   const storage = { getItem: () => null, setItem: () => {} }
@@ -59,6 +60,15 @@ const node = (
   transform: { position, rotation: [0, 0, 0] },
   ...extra
 })
+const POLLEN_STATE: SimElementState = {
+  kind: 'pollen',
+  position: { x: 0, y: 0, z: 0.04 },
+  orientation: [1, 0, 0, 0],
+  velocity: { x: 0, y: 0, z: 0 },
+  angularVelocity: { x: 0, y: 0, z: 0 },
+  asleep: true,
+  out: false
+}
 const SCENE: SceneObjects = {
   Alpha: node('Alpha', 'robot', null, [-0.9, -0.9, 0]),
   Beta: node('Beta', 'robot', null, [0.9, 0.9, 0]),
@@ -97,7 +107,7 @@ function capture(render: () => ReactNode): Element[] {
 }
 
 describe("Field 인스펙터 '경기 요소'", () => {
-  it('BIOBUZZ: GARDEN POLLEN 8개, FLOWER·CELL은 수(6b), 6d 묶음은 단계, 로봇마다 프리로드 출처(문서 순서)', () => {
+  it('BIOBUZZ: GARDEN POLLEN 8개, FLOWER·CELL은 수(6b), 사람 선수 NECTAR 10개(6d-2), 로봇마다 프리로드 출처(문서 순서)', () => {
     const text = html()
     expect(text).toContain(t('field.inspector.elements.title'))
     expect(text).toContain(t('field.inspector.elements.enabled'))
@@ -110,8 +120,9 @@ describe("Field 인스펙터 '경기 요소'", () => {
       expect(text).toContain(
         `${t(`field.inspector.elements.groups.${group}`)}</span><output class="field-inspector-value">${t('field.inspector.elements.count', { count: biobuzz.filter((p) => p.group === group && p.when !== 'tipped').length })}`
       )
-    expect(text).not.toContain(t('field.inspector.elements.deferred', { stage: '6b' }))
-    expect(text).toContain(t('field.inspector.elements.deferred', { stage: '6d' }))
+    expect(text).toContain(
+      `${t('field.inspector.elements.groups.humanPlayer')}</span><output class="field-inspector-value">${t('field.inspector.elements.count', { count: 10 })}`
+    )
     const alpha = text.indexOf(
       t('field.inspector.elements.robotLine', {
         robot: 'Alpha',
@@ -148,7 +159,43 @@ describe("Field 인스펙터 '경기 요소'", () => {
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ gameElements: false })
   })
 
-  it('실행이 잠그면 그 실행의 공 수(경기 요소 없이 실행했으면 그 사실)', () => {
+  // 6d-2: 사람 선수 켜기와 지연(환경 설정 › 시뮬레이션의 같은 값)
+  it('사람 선수: 확인란·지연 칸이 개인 설정을 바꾸고, 끄면 0개, 공을 끄면 둘 다 비활성', () => {
+    const updateSettings = vi.fn()
+    setStore(usePlayStore, { updateSettings })
+    const find = (): { box: Element; delay: Element } => {
+      const all = capture(() => FieldElementsSection({ spec: resolveSeason('biobuzz') }))
+      return {
+        box: all.find((element) => element.props['data-field-elements'] === 'humanPlayer')!,
+        delay: all.find(
+          (element) =>
+            element.props.ariaLabel === t('field.inspector.elements.humanPlayerDelay') &&
+            'onCommit' in element.props
+        )!
+      }
+    }
+    const { box, delay } = find()
+    expect(box.props).toMatchObject({ checked: true, disabled: false })
+    expect(delay.props).toMatchObject({ value: 3, disabled: false })
+    ;(box.props.onChange as (event: unknown) => void)({ target: { checked: false } })
+    ;(delay.props.onCommit as (seconds: number) => void)(5.5)
+    ;(delay.props.onCommit as (seconds: number) => void)(99)
+    expect(updateSettings.mock.calls).toEqual([
+      [{ humanPlayer: false }],
+      [{ humanPlayerDelay: 5.5 }],
+      [{ humanPlayerDelay: 30 }]
+    ])
+    setStore(usePlayStore, { settings: { ...DEFAULT_PLAY_SETTINGS, humanPlayer: false } })
+    expect(find().delay.props.disabled).toBe(true)
+    expect(html()).toContain(
+      `${t('field.inspector.elements.groups.humanPlayer')}</span><output class="field-inspector-value">${t('field.inspector.elements.count', { count: 0 })}`
+    )
+    setStore(usePlayStore, { settings: { ...DEFAULT_PLAY_SETTINGS, gameElements: false } })
+    expect(find().box.props.disabled).toBe(true)
+    expect(find().delay.props.disabled).toBe(true)
+  })
+
+  it('실행이 잠그면 그 실행이 필드에 공 몇 개로 시작했는지(사람 선수가 든 공은 뺀다, 경기 요소 없이 실행했으면 그 사실)', () => {
     const opMode: OpModeInfo = {
       className: 'a.B',
       path: 'B.java',
@@ -171,7 +218,10 @@ describe("Field 인스펙터 '경기 요소'", () => {
       run: {
         ...base,
         phase: 'running',
-        elements: { kinds: Array(12).fill('pollen'), spawns: [] }
+        elements: {
+          kinds: Array(14).fill('pollen'),
+          spawns: Array.from({ length: 14 }, (_, k) => ({ ...POLLEN_STATE, out: k >= 12 }))
+        }
       }
     })
     expect(html()).toContain(t('field.inspector.elements.running', { count: 12 }))

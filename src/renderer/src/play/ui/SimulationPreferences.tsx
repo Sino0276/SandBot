@@ -5,7 +5,14 @@ import {
   MIN_BATTERY_VOLTAGE
 } from '../../../../shared/play'
 import NumberField from '../../editor/NumberField'
-import { clampBatteryVoltage, clampJitter, clampSeed, JITTER_CHOICES } from '../playSettings'
+import { MAX_HUMAN_PLAYER_DELAY } from '../../../../shared/sim/match/humanPlayer'
+import {
+  clampBatteryVoltage,
+  clampHumanPlayerDelay,
+  clampJitter,
+  clampSeed,
+  JITTER_CHOICES
+} from '../playSettings'
 import { usePlayStore } from '../playStore'
 
 // HIVE 상태 칸 순서(빨강, 파랑: 세계 설명 field.hiveTipped의 순서)
@@ -123,6 +130,39 @@ function SimulationPreferences(): React.JSX.Element {
         {t('preferences.simulation.gameElements')}
       </label>
       <p className="inspector-note">{t('preferences.simulation.gameElementsHint')}</p>
+      {/* 사람 선수(6d-2, 기본 켬·3초): Field 인스펙터 '경기 요소' 구역의 같은 칸과 같은 값. 공을 끄면 적용되지 않아 흐리게 보인다 */}
+      <label
+        className={settings.gameElements ? 'preferences-check' : 'preferences-check is-inactive'}
+        title={t('preferences.simulation.humanPlayerHint')}
+      >
+        <input
+          type="checkbox"
+          data-human-player="enabled"
+          checked={settings.humanPlayer}
+          onChange={(event) => updateSettings({ humanPlayer: event.target.checked })}
+        />
+        {t('preferences.simulation.humanPlayer')}
+      </label>
+      <div className="preferences-row has-unit" data-human-player="delay">
+        <span className="preferences-row-label">
+          {t('preferences.simulation.humanPlayerDelay')}
+        </span>
+        <NumberField
+          ariaLabel={t('preferences.simulation.humanPlayerDelay')}
+          value={settings.humanPlayerDelay}
+          digits={1}
+          disabled={!settings.gameElements || !settings.humanPlayer}
+          title={t('preferences.simulation.humanPlayerDelayHint', { max: MAX_HUMAN_PLAYER_DELAY })}
+          onCommit={(seconds) =>
+            updateSettings({ humanPlayerDelay: clampHumanPlayerDelay(seconds) })
+          }
+        />
+        <span className="preferences-row-unit">{t('preferences.simulation.secondsUnit')}</span>
+      </div>
+      <p className="inspector-note">{t('preferences.simulation.humanPlayerHint')}</p>
+      <p className="inspector-note">
+        {t('preferences.simulation.humanPlayerDelayHint', { max: MAX_HUMAN_PLAYER_DELAY })}
+      </p>
       <p className="inspector-note">{t('preferences.simulation.nextRun')}</p>
       {/* HIVE 시작 상태(spec-4ab §2.3, 6b spec-6b §8): Field 인스펙터의 같은 칸과 같은 값(개인 실행 설정, 프로젝트·실행 취소와
           무관) */}

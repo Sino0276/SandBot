@@ -862,7 +862,7 @@ const NECTAR_PHYSICS = {
   // [가정: 판 강성 4500 N/m] POLLEN보다 큰 구멍·지름이지만 벽이 두꺼운 어림
   contact: { plateStiffness: 4500, ...BALL_CONTACT_COMMON },
   air: BALL_AIR,
-  // NECTAR는 사람 선수가 넣는다(6d). 6a는 밖에 그대로 둔다
+  // NECTAR는 경기 요원이 아니라 사람 선수가 자기 LOADING ZONE에 다시 넣는다(CM 10.8.2·G426, 6d-2 match/humanPlayer.ts)
   reentry: false
 }
 const ELEMENT_TYPES: FieldElementType[] = [
@@ -1067,6 +1067,11 @@ export const BIOBUZZ_FIELD: FieldSpec = deepFreeze<FieldSpec>({
       ...RED_HIVE_NECTAR_TIPPED,
       ...RED_HIVE_NECTAR_START.map(mirrorElementPlacement),
       ...RED_HIVE_NECTAR_TIPPED.map(mirrorElementPlacement)
+    ],
+    // 사람 선수의 NECTAR(6d-2) [확인: CM 10.3.1 얼라이언스마다 NECTAR 5개가 ALLIANCE AREA에서 시작]
+    humanPlayer: [
+      { alliance: 'red', kind: 'nectarRed', count: 5 },
+      { alliance: 'blue', kind: 'nectarBlue', count: 5 }
     ]
   },
   scoring: BIOBUZZ_SCORING

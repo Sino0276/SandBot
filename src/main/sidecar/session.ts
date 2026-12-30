@@ -49,6 +49,7 @@ import type { ProcessExit, SidecarProcess } from './process'
 import { LineSplitter, parseSidecarLine, ProtocolError } from './protocol'
 import { simFilePath } from './simFiles'
 import { failSafeOutputs } from './failSafe'
+import type { SessionHumanPlayer } from './humanPlayer'
 import { EMPTY_WORLD, type SimWorld } from './world'
 
 // 사이드카 실행 하나(호스트 쪽). 사이드카는 가상 시계로 돌고, 가상 시간이 틱 경계를 넘을 때마다 tick을 보내고
@@ -165,6 +166,8 @@ export type SessionOptions = {
   world?: SimWorld
   // 경기 관측기(6d-1). 없으면 match 이벤트를 하나도 보내지 않고 정지 대기도 없다(예전과 같다)
   match?: SessionMatch
+  // 사람 선수의 NECTAR 투입 일정(6d-2). 없으면 투입하지 않는다(예전과 같다)
+  humanPlayer?: SessionHumanPlayer
   timeouts?: Partial<SessionTimeouts>
 }
 
@@ -480,6 +483,8 @@ export class SidecarSession {
 
   // 경기 관측기(6d-1): 없으면 아래는 모두 쓰이지 않는다
   private readonly match: SessionMatch | null
+  // 사람 선수(6d-2). STOP이 적용되거나 끝나면 null로 접는다
+  private humanPlayer: SessionHumanPlayer | null
   private readonly matchThrottle: Throttle
   // observe가 한 번이라도 성공했다(아니면 보낼 경기 상태가 없다: 컴파일 실패 등)
   private matchObserved = false
@@ -519,6 +524,7 @@ export class SidecarSession {
     this.clock = options.clock ?? systemClock
     this.world = options.world ?? EMPTY_WORLD
     this.match = options.match ?? null
+    this.humanPlayer = options.humanPlayer ?? null
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...options.timeouts }
     this.speed = isValidSpeed(options.speed) ? options.speed : 1
     this.telemetryThrottle = new Throttle(this.clock, TELEMETRY_INTERVAL_MS, () =>
@@ -745,7 +751,10 @@ export class SidecarSession {
       this.matchObserveAt(tick.tNanos)
     }
     // 이 틱에 STOP이 적용된다: 경기가 끝났다(정지 대기와 마지막 판정은 끝낼 때)
-    if (events.includes('stop')) this.matchStop(tick.tNanos)
+    if (events.includes('stop')) {
+      this.matchStop(tick.tNanos)
+      this.humanStop()
+    }
     // 세계는 이 틱이 도착할 때 이미 돌렸다(onTick → stepWorld)
     const inputs = inputsRecord(this.pendingInputs)
     this.pendingInputs = new Map()
@@ -829,7 +838,7 @@ export class SidecarSession {
       // 경기 요소가 없는 세계(EMPTY_WORLD, 공을 끈 세계 설명)는 null
       game = this.world.gameState?.() ?? null
       notices = this.world.drainNotices()
-      if (this.match !== null) view = this.world.matchView?.() ?? null
+      if (this.match !== null || this.humanPlayer !== null) view = this.world.matchView?.() ?? null
     } catch (error) {
       if (!this.worldFailed) {
         this.worldFailed = true
@@ -862,8 +871,31 @@ export class SidecarSession {
     }
     if (display) this.poseThrottle.request()
     for (const notice of notices) this.simNotice(tNanos, notice.code, notice.params)
-    if (view !== null) this.matchObserve(tNanos, view)
+    if (view !== null && this.match !== null) this.matchObserve(tNanos, view)
+    if (view !== null) this.humanPlan(tNanos, view)
     return true
+  }
+
+  // 사람 선수(6d-2): 이 틱의 상태로 다음 틱 경계에 넣을 공을 정해 세계에 넘긴다. 예외는 worldError로 한 번 알리고 투입만 접는다
+  private humanPlan(tNanos: number, view: MatchView): void {
+    if (this.humanPlayer === null) return
+    try {
+      this.world.setHumanEntries?.(this.humanPlayer.plan(tNanos, this.startNanos, view))
+    } catch (error) {
+      this.simNotice(tNanos, 'worldError', { detail: `human player: ${errorMessage(error)}` })
+      this.humanStop()
+    }
+  }
+
+  // 투입을 끝낸다(STOP이 적용된 틱, STOP 없이 끝난 실행, 예외): 정지 대기 동안에도 넣지 않는다
+  private humanStop(): void {
+    if (this.humanPlayer === null) return
+    this.humanPlayer = null
+    try {
+      this.world.setHumanEntries?.([])
+    } catch {
+      // 요청을 비우지 못해도 실행을 끝내는 것을 막지 않는다
+    }
   }
 
   // 경기 요소 표시 상태(6a): 모양이 맞고(isValidGameState: 정수 7칸·표식·HIVE 각·넘어간 횟수, 공 수와 HIVE 수는 실행의 첫
@@ -1201,6 +1233,7 @@ export class SidecarSession {
     this.clearKillTimer()
     // 경기 관측기(6d-1): STOP이 적용되지 않고 끝났으면(OpMode가 스스로 끝남·종료·충돌) 지금 경기가 끝난 것이다
     this.matchEnsureStopped()
+    this.humanStop()
     const settled = this.settleWorld()
     this.flushLogs()
     this.telemetryThrottle.flush()
