@@ -68,4 +68,64 @@ describe('SimulationPreferences 처리기', () => {
       expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ gameElements: checked })
     }
   })
+
+  it('6d-1: 점수·경기 시계와 TeleOp 자동 정지 체크가 각자의 설정 키만 바꾸고 도움말이 있다', () => {
+    for (const [key, text] of [
+      ['matchScore', 'preferences.simulation.matchScore'],
+      ['autoStopTeleop', 'preferences.simulation.autoStopTeleop']
+    ] as const) {
+      for (const checked of [true, false]) {
+        state.settings = { ...DEFAULT_PLAY_SETTINGS, [key]: !checked }
+        state.updateSettings.mockClear()
+        const label = labelWith(SimulationPreferences(), text)
+        expect(label, key).toBeDefined()
+        expect(label!.props.title).toBe(`${text}Hint`)
+        const input = elements(label!.props.children as ReactNode).find((e) => e.type === 'input')!
+        expect(input.props.checked).toBe(!checked)
+        ;(input.props.onChange as (event: unknown) => void)({ target: { checked } })
+        expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ [key]: checked })
+      }
+      const notes = elements(SimulationPreferences()).filter(
+        (element) => element.props.children === `${text}Hint`
+      )
+      expect(notes, key).toHaveLength(1)
+    }
+  })
+
+  it('6d-1 리뷰: 점수·경기 시계가 꺼져 흐려 보여도 자동 정지 체크는 그대로 눌러지고 값을 보낸다', () => {
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, matchScore: false, autoStopTeleop: false }
+    state.updateSettings.mockClear()
+    const label = labelWith(SimulationPreferences(), 'preferences.simulation.autoStopTeleop')!
+    expect(label.props.className).toBe('preferences-check is-inactive')
+    const input = elements(label.props.children as ReactNode).find((e) => e.type === 'input')!
+    expect(input.props.disabled).toBeUndefined()
+    expect(input.props.checked).toBe(false)
+    ;(input.props.onChange as (event: unknown) => void)({ target: { checked: true } })
+    expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ autoStopTeleop: true })
+    // 점수·경기 시계를 켜면 흐리지 않다
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, matchScore: true }
+    const active = labelWith(SimulationPreferences(), 'preferences.simulation.autoStopTeleop')!
+    expect(active.props.className).toBe('preferences-check')
+  })
+
+  it('6d-1: 얼라이언스 선택칸이 updateSettings({ alliance })를 부르고 모르는 값은 빨강으로 본다', () => {
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, alliance: 'red' }
+    const select = elements(SimulationPreferences()).find(
+      (element) => element.type === 'select' && element.props['data-match-setting'] === 'alliance'
+    )!
+    expect(select.props.value).toBe('red')
+    const change = select.props.onChange as (event: unknown) => void
+    state.updateSettings.mockClear()
+    change({ target: { value: 'blue' } })
+    expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ alliance: 'blue' })
+    state.updateSettings.mockClear()
+    change({ target: { value: 'green' } })
+    expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ alliance: 'red' })
+    // 파랑 설정이면 파랑이 골라진다
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, alliance: 'blue' }
+    const blue = elements(SimulationPreferences()).find(
+      (element) => element.type === 'select' && element.props['data-match-setting'] === 'alliance'
+    )!
+    expect(blue.props.value).toBe('blue')
+  })
 })

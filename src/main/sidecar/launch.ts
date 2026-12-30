@@ -15,6 +15,7 @@ import {
   type OpModeFlavor,
   type PlayInitRequest,
   type PlayInitResult,
+  type PlayMatchOptions,
   type PlaySettings
 } from '../../shared/play'
 import { parseWorldSpec, type WorldSpec } from '../../shared/sim/worldSpec'
@@ -122,7 +123,23 @@ export type ValidRequest = {
   // 지금 씬으로 만들 구성 XML의 표식 해시(없으면 null: 씬이 막혔거나 구성이 없음)
   configHash: string | null
   settings: PlaySettings
+  // 경기 관측기 설정(6d-1). 요청에 없으면 키가 없다(점수를 세지 않는다)
+  match?: PlayMatchOptions
   world: WorldSpec | null
+}
+
+// 경기 관측기 설정(6d-1)의 모양: 얼라이언스와 두 boolean뿐이고 모르는 키는 받지 않는다(렌더러가 보낸 믿지 않는 입력)
+const MATCH_KEYS = ['alliance', 'scoring', 'stopTeleopAtEnd']
+
+export function parseMatchOptions(value: unknown): PlayMatchOptions | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const keys = Object.keys(value)
+  if (keys.length !== MATCH_KEYS.length || !keys.every((key) => MATCH_KEYS.includes(key)))
+    return null
+  const { alliance, scoring, stopTeleopAtEnd } = value as Record<string, unknown>
+  if (alliance !== 'red' && alliance !== 'blue') return null
+  if (typeof scoring !== 'boolean' || typeof stopTeleopAtEnd !== 'boolean') return null
+  return { alliance, scoring, stopTeleopAtEnd }
 }
 
 // 등록기 OpMode의 DS 이름: 1–200자, 제어 문자 없음(OpModeMeta는 이름을 그대로 쓴다)
@@ -152,7 +169,7 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
   const bad = (what: string): Failure => failure('notAllowed', `invalid request: ${what}`)
   if (typeof input !== 'object' || input === null) return bad('not an object')
   const request = input as Partial<Record<keyof PlayInitRequest, unknown>>
-  const { runId, root, opMode, configPath, configHash, settings, world } = request
+  const { runId, root, opMode, configPath, configHash, settings, match, world } = request
   if (typeof runId !== 'string' || !RUN_ID.test(runId)) return bad('runId')
   if (typeof root !== 'string' || root === '') return bad('root')
   if (typeof opMode !== 'object' || opMode === null) return bad('opMode')
@@ -191,6 +208,9 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
     !(batteryVoltage >= MIN_BATTERY_VOLTAGE && batteryVoltage <= MAX_BATTERY_VOLTAGE)
   )
     return bad('settings.batteryVoltage')
+  // 없으면 점수를 세지 않는다(예전 요청과 같다). null·모르는 키·틀린 형식은 받지 않는다
+  const parsedMatch = match === undefined ? null : parseMatchOptions(match)
+  if (match !== undefined && parsedMatch === null) return bad('match')
   const parsedWorld = world === undefined || world === null ? null : parseWorldSpec(world)
   if (typeof parsedWorld === 'string') return bad(`world: ${parsedWorld}`)
   return {
@@ -200,6 +220,7 @@ export function validateRequest(input: unknown): ValidRequest | Failure {
     configPath: configPath ?? null,
     configHash: configHash ?? null,
     settings: { speed, jitter, seed, autoStopAutonomous, batteryVoltage },
+    ...(parsedMatch === null ? {} : { match: parsedMatch }),
     world: parsedWorld
   }
 }

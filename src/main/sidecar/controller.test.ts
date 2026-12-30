@@ -17,7 +17,8 @@ import {
   testMotorParams,
   worldV4Defaults
 } from '../../shared/sim/testkit'
-import { simulationWorld } from './world'
+import { emptyMatchScore } from '../../shared/sim/match/types'
+import { simulationWorld, type SimWorld } from './world'
 
 // 진짜 프로세스(node로 돌리는 가짜 사이드카)와 파이프로 호스트 전체(확인 → spawn → 세션 → 이벤트)를 시험한다.
 
@@ -941,6 +942,78 @@ describe('PlayController + 가짜 사이드카', () => {
     controller.command({ type: 'stop' }, owner)
     await waitFor(() => finished(empty.runId) !== undefined)
     expect(of('pose', empty.runId)).toEqual([])
+  })
+
+  it('경기 관측기(6d-1): 요청의 match와 deps.match가 세션에 닿고, 요청에 없으면 match 이벤트가 없다', async () => {
+    const calls: string[] = []
+    const made: { request: unknown; world: unknown }[] = []
+    const observer = {
+      observe: (): void => void calls.push('observe'),
+      stop: (): void => void calls.push('stop'),
+      finish: (): void => void calls.push('finish'),
+      clock: () => ({
+        phase: 'teleop' as const,
+        seconds: 0,
+        periodRemaining: null,
+        finalMinute: false
+      }),
+      score: () => emptyMatchScore(),
+      drainEvents: () => []
+    }
+    const world: SimWorld = {
+      step: () => ({}),
+      pose: () => null,
+      drainNotices: () => [],
+      matchView: () => ({ pose: null, balls: null, hives: [], robotTouching: 0 }),
+      atRest: () => true
+    }
+    controller = make({
+      world: () => world,
+      match: (request, madeWorld) => {
+        made.push({ request: request.match, world: madeWorld })
+        return request.match?.scoring
+          ? { observer, stopTeleopAtEnd: request.match.stopTeleopAtEnd, teleopSeconds: 120 }
+          : null
+      }
+    })
+    const match = { alliance: 'blue', scoring: true, stopTeleopAtEnd: false } as const
+    const request = opModeRequest('Normal', { match })
+    expect(await controller.init(request, owner)).toEqual({ ok: true })
+    await waitFor(() => of('devices', request.runId).length > 0)
+    controller.command({ type: 'start' }, owner)
+    await waitFor(() => of('phase').some((event) => event.phase === 'running'))
+    controller.command({ type: 'stop' }, owner)
+    await waitFor(() => finished(request.runId) !== undefined)
+    expect(made).toEqual([{ request: match, world }])
+    const events = of('match', request.runId)
+    expect(events.length).toBeGreaterThan(0)
+    expect(events.at(-1)).toMatchObject({ final: true, runId: request.runId })
+    expect(events.slice(0, -1).some((event) => event.final)).toBe(false)
+    expect(calls.filter((call) => call === 'stop')).toEqual(['stop'])
+    expect(calls.filter((call) => call === 'finish')).toEqual(['finish'])
+    expect(calls.length).toBeGreaterThan(3)
+
+    // match가 없는 요청: 팩토리가 관측기를 만들지 않아 match 이벤트가 없다
+    const plain = opModeRequest('Normal')
+    expect(await controller.init(plain, owner)).toEqual({ ok: true })
+    await waitFor(() => of('devices', plain.runId).length > 0)
+    controller.command({ type: 'stop' }, owner)
+    await waitFor(() => finished(plain.runId) !== undefined)
+    expect(of('match', plain.runId)).toEqual([])
+    expect(made).toHaveLength(2)
+    expect(made[1].request).toBeUndefined()
+  })
+
+  it('틀린 경기 관측기 설정은 실행 전에 거부한다', async () => {
+    const request = opModeRequest('Normal', {
+      match: { alliance: 'red', scoring: true, stopTeleopAtEnd: false, extra: 1 } as never
+    })
+    expect(await controller.init(request, owner)).toMatchObject({
+      ok: false,
+      code: 'notAllowed',
+      detail: 'invalid request: match'
+    })
+    expect(spawned).toEqual([])
   })
 
   it('틀린 세계 설명은 실행 전에 거부한다', async () => {

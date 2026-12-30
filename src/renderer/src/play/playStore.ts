@@ -37,6 +37,7 @@ import {
 import { configPathKey, extendBaseline } from './dashConfigModel'
 import type { PadSlots } from './gamepad'
 import { libraryReportLines, linkWarningLines } from './libraryConsole'
+import { applyMatchEvent, EMPTY_MATCH, endMatchJudging, type MatchData } from './matchState'
 import { compareOpModes } from './opModeList'
 import {
   loadConsolePrefs,
@@ -334,6 +335,10 @@ export type PlayData = {
   dash: DashTelemetry | null
   dashOverlay: DashOverlayState | null
   dashConfig: DashConfigState | null
+  // 경기 관측기(6d-1)의 경기 시계·점수·사건. INIT에서 새 실행의 빈 조각으로 바꾸고, 실행이 끝나도 다음 INIT·프로젝트 열기까지
+  // 남는다(잔상처럼). 약 10 Hz로 바뀌므로 run과 따로 둔다(run을 구독하는 툴바·장치 탭이 그때마다 다시 그리지 않게). 툴바 배지는
+  // 평평한 선택자(matchBadgeKey)로 구독한다
+  match: MatchData
 }
 
 export const EMPTY_OPMODE_LIST: OpModeListState = {
@@ -446,6 +451,12 @@ function endGame(data: PlayData, run: PlayRun): Pick<PlayData, 'simGame' | 'ghos
       ...(game.hives !== undefined ? { hives: game.hives, hiveTips: game.hiveTips ?? [] } : {})
     }
   }
+}
+
+// 실행이 끝날 때 경기 조각: final 없이 끝나도 "판정 중"은 끝난다(바뀔 것이 없으면 아무것도 돌려주지 않아 같은 조각을 그대로 둔다)
+function endMatch(data: PlayData, run: PlayRun): Pick<PlayData, 'match'> | Record<string, never> {
+  const match = endMatchJudging(data.match, run.runId)
+  return match === data.match ? {} : { match }
 }
 
 // pose 이벤트의 관절 값: 실행의 관절 수와 같은 길이의 유한 수 목록만 받는다(메인이 확인하지만 렌더러도 모양이 다른 값으로
@@ -644,7 +655,9 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
       if (PHASE_ORDER.indexOf(event.phase) <= PHASE_ORDER.indexOf(run.phase)) return {}
       return {
         // 호스트는 phase finished를 finished 이벤트보다 먼저 보낸다(session.finish). 먼저 오는 쪽이 잔상을 남긴다.
-        ...(event.phase === 'finished' ? { ...endPose(data, run), ...endGame(data, run) } : {}),
+        ...(event.phase === 'finished'
+          ? { ...endPose(data, run), ...endGame(data, run), ...endMatch(data, run) }
+          : {}),
         run: {
           ...run,
           phase: event.phase,
@@ -771,6 +784,17 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
       }
       return { simGame }
     }
+    // 경기 관측기(6d-1, spec-6d1 §5.2): 경기 시계·점수·사건을 match 조각에 반영하고, 사건은 Console에도 남긴다(단계 알림은 툴바
+    // 배지가 보이므로 남기지 않는다). 끝난(finished) 실행의 이벤트도 받는다(정지 대기를 마친 마지막 평가는 finished 뒤에 올 수
+    // 있다). 새 씬과 떼어 놓은 실행의 것은 받지 않는다(새 프로젝트의 조각에 이전 프로젝트의 점수가 들어가지 않게). 모양이
+    // 틀린 이벤트와 마지막(final) 뒤의 이벤트도 받지 않는다
+    case 'match': {
+      if (run.detached) return {}
+      const applied = applyMatchEvent(data.match, run, event)
+      if (!applied) return {}
+      const added = applied.console.map((line) => consoleEntry(line.body, line.tNanos))
+      return { match: applied.match, ...(added.length > 0 ? withEntries(data, added) : {}) }
+    }
     case 'libraryProgress': {
       if (run.phase !== 'preparing' || run.libraryReported) return {}
       const { phase, done, total, bytes } = event
@@ -866,6 +890,7 @@ export function applyPlayEvent(data: PlayData, event: PlayEvent): Partial<PlayDa
       return {
         ...endPose(data, run),
         ...endGame(data, run),
+        ...endMatch(data, run),
         run: {
           ...run,
           phase: 'finished',
@@ -917,7 +942,8 @@ export function initialPlayData(): PlayData {
     lastRunElements: null,
     dash: null,
     dashOverlay: null,
-    dashConfig: null
+    dashConfig: null,
+    match: EMPTY_MATCH
   }
 }
 

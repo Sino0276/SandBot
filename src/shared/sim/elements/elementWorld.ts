@@ -327,6 +327,8 @@ export class ElementWorld {
   private readonly asleep: Uint8Array
   private readonly out: Uint8Array
   private readonly sleepTimer: Float64Array
+  // 쉬는 시간 세기(6d-1 allAtRest 전용, 물리에 쓰지 않는다): sleepTimer와 달리 모양을 되찾는 중인 공도 느리면 센다
+  private readonly restTimer: Float64Array
   private readonly outSince: Float64Array
   private readonly exitPoint: Float64Array
 
@@ -396,6 +398,9 @@ export class ElementWorld {
   // 이번 하위 단계의 깨어 있는 공 가운데 가장 빠른 속력(m/s, 넓은 단계 여유)
   private maxSpeed = 0
   private pending: Pending | null = null
+  // 마지막 하위 단계에서 움직이는 로봇 몸체에 닿은 서로 다른 공 수(6d-1 G407 CONTROL 근사가 읽는다. 읽기 전용 기록이라 어떤 계산도
+  // 바꾸지 않는다)
+  private robotTouching = 0
   private readonly notices: ElementNotice[] = []
   // 표시 상태(틱마다 updateDisplay)
   private display: GameState
@@ -433,6 +438,7 @@ export class ElementWorld {
     this.asleep = new Uint8Array(n)
     this.out = new Uint8Array(n)
     this.sleepTimer = new Float64Array(n)
+    this.restTimer = new Float64Array(n)
     this.outSince = new Float64Array(n)
     this.exitPoint = new Float64Array(2 * n)
     initial.forEach((s, i) => {
@@ -532,6 +538,7 @@ export class ElementWorld {
     h: number
   ): { rows: ContactRow[]; coupled: CoupledElements | undefined } {
     this.pending = null
+    this.robotTouching = 0
     const n = this.count
     const hiveAwake = this.anyHiveAwake()
     if (n === 0 && !hiveAwake) return { rows: [], coupled: undefined }
@@ -683,7 +690,13 @@ export class ElementWorld {
     // 7. 섬
     // 마디(공 → HIVE) 크기: HIVE 칸은 늘 0(로봇은 HIVE에 닿지 않고, 로봇이 쥔 공을 통해서만 섬에 든다)
     const robotTouch = new Uint8Array(n + this.hiveCount)
-    for (const c of contacts) if (c.dynamic) robotTouch[c.e] = 1
+    let touching = 0
+    for (const c of contacts)
+      if (c.dynamic && robotTouch[c.e] === 0) {
+        robotTouch[c.e] = 1
+        touching++
+      }
+    this.robotTouching = touching
     const plan = this.islands(contacts, rows, robotTouch)
     this.softenOneWay(plan, contacts, rows, h)
     this.tangents = this.nextTangents
@@ -1006,6 +1019,7 @@ export class ElementWorld {
       this.out[e] = 0
       this.asleep[e] = 0
       this.sleepTimer[e] = 0
+      this.restTimer[e] = 0
       this.outSince[e] = -1
       this.moved = true
       this.notify('elementReentered', { kind: this.kinds[e] })
@@ -1085,6 +1099,45 @@ export class ElementWorld {
       kinds: this.kinds.slice(),
       flags
     }
+  }
+
+  // ---- 경기 관측기(6d-1)가 읽는 값: 모두 읽기 전용이다(어떤 계산·상태·기준 해시 바이트도 바꾸지 않는다) ----
+
+  // 마지막 하위 단계에서 움직이는 로봇 몸체(바퀴가 있는 섀시·관절 몸체)에 닿은 서로 다른 공 수(G407 CONTROL 근사 [가정]).
+  // 움직이는 로봇 몸체가 없으면(바퀴·관절 없음) 0이다
+  robotTouchCount(): number {
+    return this.robotTouching
+  }
+
+  // HIVE k(FieldSpec.hives 순서)의 색 키·지금 몸체 각(rad)·넘어간 횟수·잠듦. hiveSnapshot()과 같은 값을 할당 없이 읽는다
+  hiveKeyAt(k: number): FieldHiveKey {
+    return this.hives[k].key
+  }
+  hiveAngleAt(k: number): number {
+    return this.theta[k] + 0
+  }
+  hiveTipsAt(k: number): number {
+    return this.tips[k]
+  }
+  hiveAsleepAt(k: number): boolean {
+    return this.hiveAsleep[k] === 1
+  }
+
+  // 정지 대기(6d-1 spec §2): 필드 안의 모든 공과 움직이는 모든 HIVE가 쉬는지. 공은 잠들었거나 필드 밖이거나, 느린 상태(|v|·|ω|r <
+  // SLEEP_SPEED)가 SLEEP_TIME 이어졌으면 쉰다 [결정: 6d-1. 움직이는 로봇 몸체에 닿은 공은 6a 규칙대로 잠들지 못하고(로봇 섬 풀이
+  // 때문에) 이력 스프링이 모양을 되찾는 공(약 4–10 s)은 sleepTimer가 0으로 돌아가지만, 둘 다 몇 mm/s로 거의 서 있다. 그래서
+  // 서 있는 바퀴 로봇이 쥔 공이나 FLOWER 기둥 위에 얹힌 NECTAR 때문에 정지 대기가 늘 상한까지 가지 않게, 속도만 보는 따로 센
+  // 시간(restTimer, 물리에 쓰지 않음)으로 같은 문턱을 쓴다]. HIVE도 같다
+  allAtRest(): boolean {
+    for (let e = 0; e < this.count; e++) {
+      if (this.out[e] || this.asleep[e]) continue
+      if (!(this.restTimer[e] >= SLEEP_TIME)) return false
+    }
+    for (let k = 0; k < this.hiveCount; k++) {
+      if (this.hiveAsleep[k]) continue
+      if (!(this.hiveTimer[k] >= SLEEP_TIME)) return false
+    }
+    return true
   }
 
   // 센서·카메라가 볼 구 층(6c, spec-6c §2): centers·radii·kinds는 살아 있는 상태 배열을 그대로 가리키고(복사 없음, 읽기만 한다) flags는
@@ -1193,6 +1246,7 @@ export class ElementWorld {
   private wake(e: number): void {
     this.asleep[e] = 0
     this.sleepTimer[e] = 0
+    this.restTimer[e] = 0
     this.moved = true
   }
 
@@ -2184,11 +2238,12 @@ export class ElementWorld {
     const awake = (i: number): boolean => !this.out[i] && !this.asleep[i]
     for (let e = 0; e < n; e++) {
       if (!awake(e)) continue
-      const slow =
+      const still =
         norm(this.velocityOf(e)) < SLEEP_SPEED &&
-        norm(this.omegaOf(e)) * this.radius[e] < SLEEP_SPEED &&
-        p.recovering[e] === 0
+        norm(this.omegaOf(e)) * this.radius[e] < SLEEP_SPEED
+      const slow = still && p.recovering[e] === 0
       this.sleepTimer[e] = slow ? this.sleepTimer[e] + h : 0
+      this.restTimer[e] = still ? this.restTimer[e] + h : 0
     }
     for (let k = 0; k < this.hiveCount; k++) {
       if (!this.hiveIsAwake(k)) continue
@@ -2249,6 +2304,7 @@ export class ElementWorld {
       this.out[e] = 1
       this.asleep[e] = 0
       this.sleepTimer[e] = 0
+      this.restTimer[e] = 0
       this.vel.fill(0, 3 * e, 3 * e + 3)
       this.omega.fill(0, 3 * e, 3 * e + 3)
       this.outSince[e] = tEnd

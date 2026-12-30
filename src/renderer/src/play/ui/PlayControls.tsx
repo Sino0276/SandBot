@@ -15,6 +15,7 @@ import { findOpMode } from '../opModeList'
 import { formatRatio, formatVirtualTime, isRunningSlow, toolbarClock } from '../playFormat'
 import { isPlaySpeed } from '../playSettings'
 import { isRunActive, listedOpModes, usePlayStore } from '../playStore'
+import MatchBadge from './MatchBadge'
 import OpModePicker from './OpModePicker'
 import { PlayIcon } from './PlayIcons'
 
@@ -164,6 +165,8 @@ function PlayControls(): React.JSX.Element {
       >
         {clock.text}
       </span>
+      {/* 경기 단계 배지(6d-1): 시계는 그대로 두고 옆에 AUTO·전환·TELEOP·종료·판정 중을 보인다(경기 데이터가 없으면 없음) */}
+      <MatchBadge />
       {phaseText && (
         <span className="play-phase" role="status">
           {phaseText}

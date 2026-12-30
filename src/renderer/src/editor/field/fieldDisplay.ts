@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import type { SeasonId } from '../../../../shared/sim/seasons/fieldSpec'
+import type { Alliance, SeasonId } from '../../../../shared/sim/seasons/fieldSpec'
 import { isSeasonId } from '../../../../shared/sim/seasons/seasons'
 import { seasonLabelKey } from '../../field/fieldLabels'
 import { looseT } from '../../hardware/labels'
@@ -65,4 +65,12 @@ export function setHiveSide(key: keyof HiveState, side: HiveSide): void {
   const play = usePlayStore.getState()
   if (play.settings.hiveState[key] === side) return
   play.updateSettings({ hiveState: { ...play.settings.hiveState, [key]: side } })
+}
+
+// Field 인스펙터의 로봇 얼라이언스 칸(6d-1): setHiveSide처럼 개인 실행 설정을 바꾼다. 문서·실행 취소·dirty와 무관하고
+// 다음 INIT부터 쓴다(환경 설정 › 시뮬레이션의 같은 칸과 같은 값)
+export function setAlliance(alliance: Alliance): void {
+  const play = usePlayStore.getState()
+  if (play.settings.alliance === alliance) return
+  play.updateSettings({ alliance })
 }

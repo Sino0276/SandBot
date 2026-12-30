@@ -23,6 +23,7 @@ import {
   type PlatformResolution,
   type SidecarFiles
 } from './launch'
+import type { MatchFactory } from './match'
 import type { SidecarProcess, SpawnSidecar } from './process'
 import { isValidSpeed, SidecarSession, type HostClock, type SessionTimeouts } from './session'
 import type { WorldFactory } from './world'
@@ -50,6 +51,9 @@ export type ControllerDeps = {
   timeouts?: Partial<SessionTimeouts>
   // 실행마다 새 세계(요청의 world로 만든다). 없으면 EMPTY_WORLD.
   world?: WorldFactory
+  // 실행마다 경기 관측기(6d-1, match.ts createSessionMatch: 점수를 켰고 세계가 matchView를 갖고 시즌에 득점표가 있을 때만).
+  // 없거나 null이면 경기 이벤트를 보내지 않는다(예전과 같다).
+  match?: MatchFactory
   // 팀 코드의 currentTimeMillis 시작값
   epochMillis?: () => number
   // 팀 Gradle 파일 읽기(프로젝트 루트 안만). 없으면 빈 프로젝트.
@@ -302,6 +306,9 @@ export class PlayController {
         await this.deps.removeRunDir(runDir).catch(() => undefined)
         return { ok: false, code: 'failed', detail: errorText(error) }
       }
+      const world = this.deps.world?.(request.world)
+      // 경기 관측기(6d-1): 없으면 null → 경기 이벤트를 보내지 않는다
+      const match = world ? (this.deps.match?.(request, world) ?? undefined) : undefined
       const session = new SidecarSession(
         process,
         buildRunRequest(
@@ -326,7 +333,8 @@ export class PlayController {
           diagnosticHint: libraries.diagnosticHint,
           emit: (event) => owner.send(event),
           clock: this.deps.clock,
-          world: this.deps.world?.(request.world),
+          world,
+          match,
           timeouts: this.deps.timeouts
         }
       )

@@ -73,6 +73,9 @@ import { shortcutCommand } from '../editor/shortcuts'
 import { emptyGamepadState } from './gamepad'
 import { SCENE_VIEW_ATTRIBUTE, useKeyboardPadStore } from './keyboardGamepad'
 import { opModeKey } from './opModeList'
+import { seasonHasScoring } from './matchOptions'
+import { EMPTY_MATCH, initialMatch } from './matchState'
+import { clockAt, scoreOf, tipEvent } from './matchTestkit'
 import { runSettings } from './playSettings'
 import {
   displayRootOverride,
@@ -91,6 +94,11 @@ vi.mock('../project/projectActions', () => ({ saveProject: vi.fn(async () => tru
 vi.mock('../../../shared/sim/ballRays', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../shared/sim/ballRays')>()
   return { ...actual, withBalls: vi.fn(actual.withBalls) }
+})
+// 6d-1: "그 시즌에 득점표가 있는가"를 시험이 바꾼다(득점표 시즌 데이터는 공유 sim이 정한다). 기본은 실제 함수다.
+vi.mock('./matchOptions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./matchOptions')>()
+  return { ...actual, seasonHasScoring: vi.fn(actual.seasonHasScoring) }
 })
 // 자기 로봇 가림(갈래 C가 BVH로 구현)은 시험 이중으로 바꾼다(기본: 가림 없음, spec-4c B11)
 vi.mock('../editor/hardware/sensorSelfHit', () => ({ sensorSelfHit: vi.fn(() => null) }))
@@ -2517,5 +2525,185 @@ describe('FTC Dashboard 상태', () => {
     handlePlayEvent(event({ type: 'dashConfig', tNanos: 2, root: TREE }))
     expect(usePlayStore.getState().dashOverlay).toBeNull()
     expect(usePlayStore.getState().dashConfig).toBeNull()
+  })
+})
+
+// 6d-1(spec-6d1 §6): INIT이 경기 관측기 설정을 요청에 싣고, 경기 조각을 새 실행의 빈 조각으로 바꾼다
+describe('INIT의 경기 관측기(6d-1)', () => {
+  afterEach(() => {
+    vi.mocked(seasonHasScoring).mockReset()
+  })
+
+  const scoringSeason = (): void => {
+    useSceneStore.setState({ objects: SCENE, field: { season: 'biobuzz' } })
+    vi.mocked(seasonHasScoring).mockReturnValue(true)
+  }
+
+  it('득점표가 있는 시즌에서 로봇이 있으면 기본 설정(빨강·점수 켬·자동 정지 끔)을 요청에 싣는다', async () => {
+    scoringSeason()
+    await initPlay()
+    expect(lastRequest().world).not.toBeNull()
+    expect(lastRequest().match).toEqual({
+      alliance: 'red',
+      scoring: true,
+      stopTeleopAtEnd: false
+    })
+    expect(vi.mocked(seasonHasScoring)).toHaveBeenCalledWith('biobuzz')
+  })
+
+  it('개인 설정(얼라이언스·점수·자동 정지)을 그대로 싣고, 그 실행의 조각이 같은 값을 기억한다', async () => {
+    scoringSeason()
+    usePlayStore
+      .getState()
+      .updateSettings({ alliance: 'blue', matchScore: false, autoStopTeleop: true })
+    await initPlay()
+    const expected = { alliance: 'blue', scoring: false, stopTeleopAtEnd: true } as const
+    expect(lastRequest().match).toEqual(expected)
+    const state = usePlayStore.getState()
+    expect(state.match).toEqual(
+      initialMatch({
+        runId: state.run!.runId,
+        season: 'biobuzz',
+        request: expected,
+        flavor: 'TeleOp'
+      })
+    )
+  })
+
+  it("득점표가 없는 시즌('none')이면 키 자체가 없다(예전 요청과 같은 바이트)", async () => {
+    useSceneStore.setState({ objects: SCENE, field: { season: 'none' } })
+    vi.mocked(seasonHasScoring).mockReturnValue(false)
+    await initPlay()
+    expect(lastRequest().world).not.toBeNull()
+    expect('match' in lastRequest()).toBe(false)
+    expect(usePlayStore.getState().match).toMatchObject({
+      runId: usePlayStore.getState().run!.runId,
+      season: 'none',
+      request: null
+    })
+  })
+
+  it('하드웨어가 있는 로봇이 없어 세계 설명이 없으면 득점표가 있는 시즌에서도 키가 없다', async () => {
+    scoringSeason()
+    useSceneStore.setState({ objects: { bot: { ...SCENE.bot } } })
+    await initPlay()
+    expect(lastRequest().world).toBeNull()
+    expect('match' in lastRequest()).toBe(false)
+    expect(usePlayStore.getState().match.request).toBeNull()
+  })
+
+  it('실제 시즌 데이터: BIOBUZZ에 득점표가 있을 때만 키가 있다', async () => {
+    useSceneStore.setState({ objects: SCENE, field: { season: 'biobuzz' } })
+    await initPlay()
+    expect('match' in lastRequest()).toBe(resolveSeason('biobuzz').scoring != null)
+  })
+
+  it('경기 설정은 공유 다섯 키 settings로 가지 않는다', async () => {
+    scoringSeason()
+    usePlayStore.getState().updateSettings({ alliance: 'blue', autoStopTeleop: true })
+    await initPlay()
+    const settings = lastRequest().settings as Record<string, unknown>
+    expect(Object.keys(settings).sort()).toEqual(
+      Object.keys(runSettings(usePlayStore.getState().settings)).sort()
+    )
+    for (const key of ['alliance', 'matchScore', 'autoStopTeleop'])
+      expect(settings).not.toHaveProperty(key)
+  })
+
+  it('경기 요소(공) 설정은 요청의 경기 설정과 관계없다', async () => {
+    scoringSeason()
+    usePlayStore.getState().updateSettings({ gameElements: false })
+    await initPlay()
+    expect(lastRequest().match).toMatchObject({ scoring: true })
+  })
+
+  it('Autonomous OpMode면 조각이 flavor를 기억한다', async () => {
+    scoringSeason()
+    selectOpMode(AUTO.className)
+    await initPlay()
+    expect(usePlayStore.getState().match.flavor).toBe('Autonomous')
+  })
+
+  it('이전 실행의 점수·사건은 다음 INIT에 새 실행의 빈 조각으로 바뀐다', async () => {
+    scoringSeason()
+    usePlayStore.setState({
+      match: {
+        ...initialMatch({ runId: 'old', season: 'biobuzz', request: null, flavor: 'TeleOp' }),
+        clock: clockAt('ended', 150),
+        score: scoreOf({ total: 40 }),
+        events: [tipEvent()],
+        final: true
+      }
+    })
+    await initPlay()
+    const state = usePlayStore.getState()
+    expect(state.match.runId).toBe(state.run!.runId)
+    expect(state.match.runId).not.toBe('old')
+    expect(state.match).toMatchObject({ clock: null, score: null, events: [], final: false })
+  })
+
+  it('끝난 실행의 경기 조각은 같은 프로젝트에서 다음 INIT까지 남는다', async () => {
+    scoringSeason()
+    await initPlay()
+    const runId = usePlayStore.getState().run!.runId
+    handlePlayEvent(
+      event({
+        type: 'match',
+        tNanos: 100_000_000_000,
+        clock: clockAt('ended', 150),
+        score: scoreOf({ total: 40 }),
+        events: [tipEvent()],
+        final: true
+      })
+    )
+    handlePlayEvent(
+      event({
+        type: 'finished',
+        tNanos: 150_000_000_000,
+        reason: 'stopped',
+        detail: '',
+        preselectTeleOp: ''
+      })
+    )
+    const state = usePlayStore.getState()
+    expect(state.run!.runId).toBe(runId)
+    expect(state.match.final).toBe(true)
+    expect(state.match.score!.red.total).toBe(40)
+    // Console에도 사건이 남았다(번역하지 않은 본문)
+    expect(state.entries.some((entry) => entry.type === 'matchTip')).toBe(true)
+  })
+
+  it('프로젝트를 열면(새 세션) 경기 조각을 지우고, 떼어 놓은 실행의 늦은 이벤트로는 채우지 않는다', async () => {
+    scoringSeason()
+    await initPlay()
+    handlePlayEvent(
+      event({
+        type: 'match',
+        tNanos: 1,
+        clock: clockAt('teleop', 5),
+        score: scoreOf({ total: 9 }),
+        events: [tipEvent()]
+      })
+    )
+    expect(usePlayStore.getState().match.score).not.toBeNull()
+    useProjectStore.setState({ session: useProjectStore.getState().session + 1 })
+    expect(usePlayStore.getState().match).toBe(EMPTY_MATCH)
+    handlePlayEvent(
+      event({
+        type: 'match',
+        tNanos: 2,
+        clock: clockAt('teleop', 6),
+        score: scoreOf({ total: 10 }),
+        events: [tipEvent()]
+      })
+    )
+    expect(usePlayStore.getState().match).toBe(EMPTY_MATCH)
+  })
+
+  it('playInit이 실패한 실행의 경기 조각은 비운다', async () => {
+    scoringSeason()
+    initResult = async () => ({ ok: false, code: 'noJdk', detail: '' })
+    await initPlay()
+    expect(usePlayStore.getState().match).toBe(EMPTY_MATCH)
   })
 })
