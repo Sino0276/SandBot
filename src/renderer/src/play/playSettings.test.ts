@@ -74,10 +74,27 @@ describe('실행 설정(localStorage)', () => {
       gameElements: false,
       alliance: 'blue' as const,
       matchScore: false,
-      autoStopTeleop: true
+      autoStopTeleop: true,
+      humanPlayer: false,
+      humanPlayerDelay: 7.5
     }
     savePlaySettings(settings, storage)
     expect(loadPlaySettings(storage)).toEqual(settings)
+  })
+
+  // 6d-2: 사람 선수의 NECTAR 자동 투입(사용자 결정 2026-12-31: 기본 켬·3초)
+  it('사람 선수: 기본은 켬·3초, 거짓일 때만 끔, 지연은 0–30초로 자르고 틀린 값은 기본값', () => {
+    expect(parsePlaySettings({})).toMatchObject({ humanPlayer: true, humanPlayerDelay: 3 })
+    expect(parsePlaySettings({ humanPlayer: false }).humanPlayer).toBe(false)
+    for (const wrong of ['false', 0, null, {}])
+      expect(parsePlaySettings({ humanPlayer: wrong }).humanPlayer).toBe(true)
+    const delay = (humanPlayerDelay: unknown): number =>
+      parsePlaySettings({ humanPlayerDelay }).humanPlayerDelay
+    expect([0, 0.5, 30, 31, -1].map(delay)).toEqual([0, 0.5, 30, 30, 0])
+    for (const wrong of ['3', null, {}, NaN, Infinity]) expect(delay(wrong)).toBe(3)
+    // 실행 요청의 공유 설정에는 넣지 않는다(PlayInitRequest.humanPlayer로 따로 간다)
+    expect(runSettings(DEFAULT_PLAY_SETTINGS)).not.toHaveProperty('humanPlayer')
+    expect(runSettings(DEFAULT_PLAY_SETTINGS)).not.toHaveProperty('humanPlayerDelay')
   })
 
   // 6d-1: 경기 관측기 설정은 렌더러 전용 개인 설정이다(INIT의 PlayInitRequest.match로만 간다)
@@ -133,7 +150,9 @@ describe('실행 설정(localStorage)', () => {
         gameElements: false,
         alliance: 'red',
         matchScore: true,
-        autoStopTeleop: false
+        autoStopTeleop: false,
+        humanPlayer: true,
+        humanPlayerDelay: 3
       })
       savePlaySettings({ ...loaded, alliance: 'blue' }, storage)
       expect(JSON.parse(storage.getItem(PLAY_SETTINGS_KEY)!)).toMatchObject({

@@ -853,10 +853,18 @@ describe('INIT의 세계 설명(운동학 시뮬레이터)', () => {
       // 실행 요청의 settings에는 렌더러 전용 hiveState가 없다
       expect(lastRequest().settings).not.toHaveProperty('hiveState')
       // 실행의 필드는 경기 요소 설정(6a, 기본 켬)도 적어 둔다
-      expect(usePlayStore.getState().run!.field).toEqual({ ...field, gameElements: true })
+      expect(usePlayStore.getState().run!.field).toEqual({
+        ...field,
+        gameElements: true,
+        humanPlayer: true
+      })
       expect(notices()).toEqual([])
       useSceneStore.getState().setFieldSeason('none')
-      expect(usePlayStore.getState().run!.field).toEqual({ ...field, gameElements: true })
+      expect(usePlayStore.getState().run!.field).toEqual({
+        ...field,
+        gameElements: true,
+        humanPlayer: true
+      })
     })
 
     it('세계 설명이 없어도(로봇 구성 없음) 실행의 시즌을 정한다', async () => {
@@ -870,8 +878,11 @@ describe('INIT의 세계 설명(운동학 시뮬레이터)', () => {
       expect(usePlayStore.getState().run!.field).toEqual({
         season: 'biobuzz',
         hiveTipped: [true, false],
-        gameElements: true
+        gameElements: true,
+        humanPlayer: true
       })
+      // 공이 없으면 사람 선수 설정도 보내지 않는다(6d-2)
+      expect(lastRequest()).not.toHaveProperty('humanPlayer')
       // 로봇 없는 세계에는 공이 없다(6a, EMPTY_WORLD)
       expect(usePlayStore.getState().run!.elements).toBeNull()
     })
@@ -881,18 +892,39 @@ describe('INIT의 세계 설명(운동학 시뮬레이터)', () => {
       useSceneStore.setState({ objects: withWheel(), field: { season: 'biobuzz' } })
       await initPlay()
       const { world } = lastRequest()
-      // 6b: 실행에 생기는 묶음 셋(GARDEN 8 + FLOWER 16 + 위 CELL NECTAR 6)
-      expect(world!.elements?.groups).toEqual(['garden', 'flower', 'hiveCell'])
+      // 6b: 실행에 생기는 묶음 셋(GARDEN 8 + FLOWER 16 + 위 CELL NECTAR 6)과 사람 선수가 든 NECTAR 10(6d-2)
+      expect(world!.elements?.groups).toEqual(['garden', 'flower', 'hiveCell', 'humanPlayer'])
       // 바퀴 로봇은 Preload Slot이 없어 자동 자리(앞 타일) 넷
       expect(world!.elements?.preloads).toHaveLength(4)
       const run = usePlayStore.getState().run!
-      expect(run.elements?.kinds).toHaveLength(8 + 16 + 6 + 4)
+      expect(run.elements?.kinds).toHaveLength(8 + 16 + 6 + 4 + 10)
       expect(run.elements?.spawns.map((s) => s.asleep)).toEqual([
         ...Array(8 + 16 + 6).fill(true),
-        ...Array(4).fill(false)
+        ...Array(4 + 10).fill(false)
+      ])
+      expect(run.elements?.spawns.map((s) => s.out)).toEqual([
+        ...Array(8 + 16 + 6 + 4).fill(false),
+        ...Array(10).fill(true)
       ])
       // 실행 요청의 settings에는 렌더러 전용 gameElements가 없다
       expect(lastRequest().settings).not.toHaveProperty('gameElements')
+    })
+
+    it('6d-2: 사람 선수를 켜면 지연을 요청에 싣고(점수를 꺼도), 끄면 묶음도 요청 키도 없다', async () => {
+      useSceneStore.setState({ objects: withWheel(), field: { season: 'biobuzz' } })
+      usePlayStore.getState().updateSettings({ matchScore: false, humanPlayerDelay: 4.5 })
+      await initPlay()
+      expect(lastRequest().humanPlayer).toEqual({ delaySeconds: 4.5 })
+      expect(lastRequest().settings).not.toHaveProperty('humanPlayer')
+      handlePlayEvent(
+        event({ type: 'finished', tNanos: 1, reason: 'stopped', detail: '', preselectTeleOp: '' })
+      )
+      usePlayStore.getState().updateSettings({ humanPlayer: false })
+      await initPlay()
+      expect(api.playInit).toHaveBeenCalledTimes(2)
+      expect(lastRequest()).not.toHaveProperty('humanPlayer')
+      expect(lastRequest().world!.elements?.groups).toEqual(['garden', 'flower', 'hiveCell'])
+      expect(usePlayStore.getState().run!.elements?.kinds).toHaveLength(8 + 16 + 6 + 4)
     })
 
     it('6a: 끄거나 경기 요소가 없는 시즌이면 elements 키가 없고 run.elements는 null', async () => {

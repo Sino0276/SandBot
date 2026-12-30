@@ -63,7 +63,12 @@ function bodyToRobot(frame: Frame3, p: Vec3): Vec3 {
   }
 }
 
-function state(kind: SimElementKind, position: Vec3, asleep: boolean): SimElementState {
+function state(
+  kind: SimElementKind,
+  position: Vec3,
+  asleep: boolean,
+  out = false
+): SimElementState {
   return {
     kind,
     position: { x: position.x + 0, y: position.y + 0, z: position.z + 0 },
@@ -71,13 +76,13 @@ function state(kind: SimElementKind, position: Vec3, asleep: boolean): SimElemen
     velocity: { x: 0, y: 0, z: 0 },
     angularVelocity: { x: 0, y: 0, z: 0 },
     asleep,
-    out: false
+    out
   }
 }
 
 // 실행 시작의 공(필드 좌표). 순서가 공 번호다: 시즌 배치(FieldSpec.elements.layout 배열 순서, elements.groups에 든 묶음 가운데
 // 시작 HIVE 상태로 생기는 것만(placementActive: hiveCell은 그때 위를 보는 CELL), 쉬는 상태로 잠들어 생긴다) → 프리로드(자리
-// 순서, 깨어 있다). start: 로봇 시작 자세, bodyFrame: 몸체의 편집 자세 틀(로봇 좌표, restBodyFrames), hiveTipped: 시작 HIVE
+// 순서, 깨어 있다) → 사람 선수가 든 NECTAR(묶음 humanPlayer, 필드 밖 표식 out으로 기다린다: humanPlayerWaiting). start: 로봇 시작 자세, bodyFrame: 몸체의 편집 자세 틀(로봇 좌표, restBodyFrames), hiveTipped: 시작 HIVE
 // 상태 [빨강, 파랑](세계 설명 field.hiveTipped, HIVE 몸체 틀 배치의 자리도 이 각으로 푼다: placementFieldPosition). 세계 설명에
 // 경기 요소가 없거나 시즌에 없으면 []
 export function elementSpawns(
@@ -94,7 +99,24 @@ export function elementSpawns(
       out.push(state(p.kind, placementFieldPosition(field, p, hiveTipped), true))
   for (const p of elements.preloads)
     out.push(state(p.kind, robotToField(start, bodyToRobot(bodyFrame(p.body), p.position)), false))
+  if (elements.groups.includes('humanPlayer')) out.push(...humanPlayerWaiting(field))
   return out
+}
+
+// 사람 선수가 든 공(6d-2, spec-6d2 §2): 시즌 humanPlayer 순서로 얼라이언스마다 count개, 모두 필드 밖(out)이라 물리·표시·센서에
+// 없다. 자리는 자기 LOADING ZONE 벽 바깥(ALLIANCE AREA 쪽) 한 점이고 뜻은 "아직 필드에 없음"뿐이다 [결정: 처음부터 목록에 두어
+// 공 수와 번호가 실행 내내 같다]
+function humanPlayerWaiting(field: FieldSpec): SimElementState[] {
+  const { innerHalf, thickness } = field.perimeter
+  return (field.elements?.humanPlayer ?? []).flatMap((h) => {
+    const r = resolveElementType(field, h.kind)?.radius ?? 0
+    const slot = humanPlayerZone(field, h.kind)?.slots[0]
+    // 벽 좌표(안쪽 면에서 r + SLOT_GAP)를 벽 바깥면에서 2r 밖으로 옮긴다
+    const outward = (v: number): number =>
+      Math.abs(v) === innerHalf - r - SLOT_GAP ? Math.sign(v) * (innerHalf + thickness + 2 * r) : v
+    const position = slot ? { x: outward(slot.x), y: outward(slot.y), z: r } : { x: 0, y: 0, z: r }
+    return Array.from({ length: h.count }, () => state(h.kind, position, false, true))
+  })
 }
 
 // ---- 자동 프리로드 자리(사용자 결정 11/13: 팀이 자리를 두지 않으면 로봇 앞 타일, 막혔으면 뒤 → 왼쪽 → 오른쪽) ----
@@ -197,8 +219,20 @@ function wallNormal(rect: readonly number[], innerHalf: number): Vec2 | null {
 // 없거나 다시 넣지 않는 종류(reentry false)면 []. 벽에 닿지 않은 구역은 뺀다
 export function reentryZones(field: FieldSpec, kind: SimElementKind): ReentryZone[] {
   const type = resolveElementType(field, kind)
-  if (!type || !type.reentry) return []
-  const r = type.radius
+  return type?.reentry ? loadingZoneSlots(field, type.radius) : []
+}
+
+// 사람 선수가 그 종류 공을 넣는 구역(6d-2): 그 색 얼라이언스의 LOADING ZONE. 사람 선수가 넣지 않는 종류면 null [확인: CM G426·
+// 10.8.2, NECTAR는 자기 ALLIANCE의 LOADING ZONE에만]
+export function humanPlayerZone(field: FieldSpec, kind: SimElementKind): ReentryZone | null {
+  const type = resolveElementType(field, kind)
+  const human = field.elements?.humanPlayer?.find((h) => h.kind === kind)
+  if (!type || !human) return null
+  return loadingZoneSlots(field, type.radius).find((z) => z.alliance === human.alliance) ?? null
+}
+
+// 모든 LOADING ZONE에서 반지름 r인 공의 벽 앞 자리
+function loadingZoneSlots(field: FieldSpec, r: number): ReentryZone[] {
   const innerHalf = field.perimeter.innerHalf
   const out: ReentryZone[] = []
   field.zones.forEach((zone, index) => {

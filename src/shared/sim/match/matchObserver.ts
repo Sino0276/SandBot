@@ -342,8 +342,8 @@ export class MatchObserver {
       return
     }
     const n = balls.count
-    // 공 수는 한 실행 동안 바뀌지 않는다(6d-1: ElementWorld.count는 생성 때 정해진다). 6d-2의 사람 선수 NECTAR처럼 공이 늘면
-    // 공 번호가 안정(덧붙이기만)이어야 하고, 그때는 이 초기화 대신 앞 기억을 늘려 옮긴다
+    // 공 수는 한 실행 동안 바뀌지 않는다(ElementWorld.count는 생성 때 정해진다). 사람 선수의 NECTAR(6d-2)도 처음부터 목록에 있고
+    // 필드 밖 표식이 풀릴 뿐이라 번호와 이 기억이 그대로다
     if (this.prevIn.length !== n) {
       this.prevIn = new Uint8Array(n)
       this.charged = new Uint8Array(n)

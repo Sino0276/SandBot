@@ -14,6 +14,7 @@ import { scanOpModes } from '../opModes'
 import { RegisteredOpModes, setRegisteredOpModes } from '../registeredOpModes'
 import { PlayController, type ControllerDeps, type PlayOwner } from './controller'
 import { dashboardJarPath, readSidecarFiles, SIM_FILES_DIR, simFirstFolder } from './launch'
+import { createSessionHumanPlayer } from './humanPlayer'
 import { createSessionMatch } from './match'
 import { spawnSidecar } from './process'
 import { revealSimFile } from './simFiles'
@@ -96,6 +97,8 @@ export function registerPlayIpc(): void {
     world: simulationWorld,
     // 경기 관측기(6d-1): 개인 설정이 켰고 시즌에 득점표가 있을 때만(match.ts)
     match: createSessionMatch,
+    // 사람 선수 NECTAR(6d-2): 개인 설정이 켰고 세계 설명에 묶음 humanPlayer가 있을 때만(humanPlayer.ts)
+    humanPlayer: createSessionHumanPlayer,
     makeFirstFolder,
     registrars: (root) => registered.registrarsFor(root),
     registeredPreselect: (root, name) => registered.preselectTeleOp(root, name),

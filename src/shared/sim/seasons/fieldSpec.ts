@@ -247,7 +247,7 @@ export type FieldElementType = {
     magnusMax: number
   }
   // 필드 밖으로 나가면 경기 요원이 가까운 LOADING ZONE에 다시 넣는다(CM 10.8.2, POLLEN). false면 밖에 그대로 둔다
-  // (NECTAR는 사람 선수 몫이라 6d)
+  // (NECTAR는 사람 선수 몫이다: 묶음 humanPlayer가 있는 세계에서만 다시 들어온다, 6d-2)
   reentry: boolean
 }
 
@@ -262,11 +262,22 @@ export type FieldElementPlacement = {
   when?: 'start' | 'tipped'
 }
 
+// 경기 시작 때 사람 선수가 든 공(6d-2, spec-6d2 §1): 얼라이언스마다 자기 색 NECTAR 몇 개. HIVE TIP마다 하나, 마지막 구간에 나머지를
+// 자기 LOADING ZONE에 넣는다(match/humanPlayer.ts). 필드 밖으로 나간 같은 색 공도 그 얼라이언스가 다시 넣는다
+export type FieldHumanPlayer = { alliance: Alliance; kind: SimElementKind; count: number }
+
 export type FieldElements = {
   // 종류마다 하나(kind 유일)
   types: FieldElementType[]
   // 배열 순서가 공 번호 순서다(묶음으로 거른 뒤 그 순서, elements/spawn.ts elementSpawns)
   layout: FieldElementPlacement[]
+  // 얼라이언스마다 하나까지(배열 순서가 공 번호 순서). 없으면 사람 선수가 넣는 공이 없다
+  humanPlayer?: FieldHumanPlayer[]
+}
+
+// 사람 선수가 든 공 수의 합(묶음 'humanPlayer'가 더하는 공 수)
+export function humanPlayerCount(elements: FieldElements): number {
+  return (elements.humanPlayer ?? []).reduce((sum, h) => sum + h.count, 0)
 }
 
 // ---- 득점표(6d-1, spec-6d1 §1.3): 경기 구간·점수·페널티·FLOWER 득점 부피. 값은 모두 공식 출처(CM Table 10-2·10-4, 10.1·10.4)
@@ -808,6 +819,25 @@ function checkElements(spec: FieldSpec, elements: FieldElements, errors: string[
       errors.push(`${what}: no Rz(pi) counterpart`)
   })
 
+  // 사람 선수(6d-2): 얼라이언스·종류마다 하나, 아는 종류, 양의 정수, 그 얼라이언스의 LOADING ZONE이 있고, 반대 얼라이언스가 짝이다
+  const humans = elements.humanPlayer ?? []
+  humans.forEach((h, i) => {
+    const what = `elements.humanPlayer[${i}]`
+    if (humans.some((o, k) => k < i && (o.alliance === h.alliance || o.kind === h.kind)))
+      errors.push(`${what}: duplicate`)
+    if (!kinds.has(h.kind)) errors.push(`${what}: unknown kind ${h.kind}`)
+    if (!(Number.isInteger(h.count) && h.count > 0)) errors.push(`${what}: count`)
+    if (!spec.zones.some((z) => z.key === 'loadingZone' && z.alliance === h.alliance))
+      errors.push(`${what}: no loading zone`)
+    if (
+      !humans.some(
+        (o) =>
+          o.alliance !== h.alliance && o.kind === mirrorElementKind(h.kind) && o.count === h.count
+      )
+    )
+      errors.push(`${what}: no Rz(pi) counterpart`)
+  })
+
   const { innerHalf } = spec.perimeter
   const radiusOf = (kind: string): number | null =>
     elements.types.find((t) => t.kind === kind)?.radius ?? null
@@ -832,6 +862,8 @@ function checkElements(spec: FieldSpec, elements: FieldElements, errors: string[
 
   elements.layout.forEach((p, j) => {
     const what = `elements.layout[${j}]`
+    // 사람 선수 공은 자리가 없다(humanPlayer 칸)
+    if (p.group === 'humanPlayer') errors.push(`${what}: humanPlayer has no placement`)
     const r = radiusOf(p.kind)
     if (r === null) {
       errors.push(`${what}: unknown kind ${p.kind}`)

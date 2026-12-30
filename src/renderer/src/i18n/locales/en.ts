@@ -682,6 +682,14 @@ const en: Messages = {
       gameElements: 'Game elements (balls)',
       gameElementsHint:
         'Simulates the POLLEN and NECTAR balls (the season start layout and robot preloads). Turn it off to run without balls. Not used when the season has no game elements. Same value as the box in the Field inspector.',
+      // 6d-2: human player NECTAR entry
+      humanPlayer: 'Human player enters NECTAR automatically',
+      humanPlayerHint:
+        'Each alliance starts holding 5 NECTAR and puts one in its own LOADING ZONE each time the HIVE of its color tips, and all the rest once 60 seconds or less remain in TeleOp. NECTAR that leaves the field also goes back in after 3 seconds. It applies to both alliances and works with scoring off. It does not apply when game elements (balls) are off.',
+      humanPlayerDelay: 'Entry delay',
+      humanPlayerDelayHint:
+        'The time to enter one ball (0–{{max}} s; several balls take this long each). The official rules give no time, so the default of 3 s is an assumption.',
+      secondsUnit: 's',
       // 6d-1: match observer (score, match clock, rule notices). Same value as the alliance box in the Field inspector's Match section
       match: 'Match',
       alliance: 'Robot alliance',
@@ -1094,17 +1102,17 @@ const en: Messages = {
           pollen:
             'A POLLEN left the field. After 3 seconds the field staff put it back in the nearest LOADING ZONE (shown once per run).',
           nectarRed:
-            'A red NECTAR left the field. The simulator does not put it back yet (that is the human player, shown once per run).',
+            'A red NECTAR left the field. With human player entry on, it goes back in the red LOADING ZONE after 3 seconds; with it off, it stays out (shown once per run).',
           nectarBlue:
-            'A blue NECTAR left the field. The simulator does not put it back yet (that is the human player, shown once per run).'
+            'A blue NECTAR left the field. With human player entry on, it goes back in the blue LOADING ZONE after 3 seconds; with it off, it stays out (shown once per run).'
         },
         elementReentered: {
           pollen:
             'The field staff put a POLLEN that left the field back in a LOADING ZONE (shown once per run).',
           nectarRed:
-            'A red NECTAR that left the field was put back in a LOADING ZONE (shown once per run).',
+            'The red human player put a NECTAR that left the field back in the LOADING ZONE (shown once per run).',
           nectarBlue:
-            'A blue NECTAR that left the field was put back in a LOADING ZONE (shown once per run).'
+            'The blue human player put a NECTAR that left the field back in the LOADING ZONE (shown once per run).'
         },
         elementCrushed:
           'A ball was squeezed by more than 30 % of its radius (the assumed hard core). A real ball may deform. Widen the roller gap (shown once per run).',
@@ -1116,6 +1124,15 @@ const en: Messages = {
         hiveTip: {
           red: 'The red HIVE tipped (shown once per run).',
           blue: 'The blue HIVE tipped (shown once per run).'
+        },
+        // 6d-2: human player NECTAR entry (info, chosen by params.alliance)
+        humanPlayerEntry: {
+          red: 'The red human player put a NECTAR in the LOADING ZONE (number {{entered}}, {{left}} left).',
+          blue: 'The blue human player put a NECTAR in the LOADING ZONE (number {{entered}}, {{left}} left).'
+        },
+        humanPlayerBlocked: {
+          red: 'The red LOADING ZONE is blocked by the robot or balls, so the human player waits for a free spot (shown once per run).',
+          blue: 'The blue LOADING ZONE is blocked by the robot or balls, so the human player waits for a free spot (shown once per run).'
         },
         dashCamera:
           'The FTC Dashboard camera stream (startCameraStream) is not simulated. The call does nothing.',
@@ -2545,10 +2562,10 @@ const en: Messages = {
           humanPlayer: 'Human player NECTAR'
         },
         count: '{{count}}',
-        deferred: 'Not yet (stage {{stage}})',
+        humanPlayerDelay: 'Entry delay (s)',
         preloads: 'Robot preloads',
         robotLine: '{{robot}}: {{source}}',
-        running: 'Running: {{count}} balls',
+        running: 'Running: started with {{count}} balls on the field',
         runningOff: 'Running: started without balls',
         off: 'Off, so the next run has no balls.'
       },

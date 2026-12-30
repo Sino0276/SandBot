@@ -29,6 +29,7 @@ import { elementSpawns, restBodyFrames } from './elements/spawn'
 import { ball } from './elements/elementTestkit'
 import { loadStates } from './elements/hiveTestkit'
 import { MatchObserver } from './match/matchObserver'
+import { HumanPlayer } from './match/humanPlayer'
 import type { MatchEvent } from './match/types'
 import { PhysicsWorld, type PhysicsWorldOptions } from './world'
 import type {
@@ -93,6 +94,12 @@ import type {
 // Math.cos·sin(CELL 공간 틀)을 쓴다. 월드가 이미 쓰는 같은 함수라 새 함수는 없고 나머지는 사칙연산·sqrt·비교다: Node·Electron을
 // 올릴 때 다시 볼 해시가 하나 늘었다(그 함수 값이 바뀌지 않으면 열째와 같이 그대로다). 6d-1 A가 잰 값이다.
 //
+// 열셋째는 6d-2의 사람 선수 NECTAR 투입 기준이다(빨강 HIVE가 넘어가 빨강이 하나를 허락받고, 남은 60초가 되어 두 얼라이언스가 나머지를
+// 넣는다. 빨강은 LOADING ZONE에 선 로봇이 떠날 때까지 기다리고, 벽 밖으로 나간 빨강 NECTAR도 돌아와 빨강 자리가 다 찬다).
+// 입력은 열째의 것에 틱마다의 투입 요청(HumanPlayer.plan)을 더한다. 묶음 humanPlayer가 없는 세계는 새 코드가 돌지 않으므로 앞의
+// 열두 해시는 6d-2가 바꾸지 않는다. 투입 일정과 자리는 정수 나노초·사칙연산·비교뿐이라 새 초월 함수가 없지만, 열째와 같은 HIVE 중력
+// 토크의 Math.sin과 접촉 반올림에 기대므로 Node·Electron을 올릴 때 다시 볼 해시가 하나 늘었다.
+//
 // 해시는 물리 계산이 쓰는 Math.sin·exp 등의 결과에 기대고, V8은 이것을 fdlibm 이식으로 플랫폼과 관계없이 같게 낸다. Node를
 // 올려 이 시험만 깨지면, 4단계 전 커밋의 코드로 같은 Node에서 다시 재어 확인한 뒤에만 값을 바꾼다. 출력열 자체는 초월 함수를
 // 쓰지 않는다.
@@ -129,7 +136,7 @@ function traceWith(
   nullable: (text: string) => string
 ): { ticks: Tick[]; hash: string } {
   // 4ab 계약: 넷째까지는 driveTestkit robotSpec()으로 세계 설명 v4 + 'none' 시즌이다(해시는 v3 코드로 잰 값 그대로)
-  expect(s.spec.version).toBe(8)
+  expect(s.spec.version).toBe(9)
   expect(s.spec.field).toEqual({ season, hiveTipped: [false, false] })
   const world = new PhysicsWorld(s.spec)
   const ticks: Tick[] = []
@@ -160,7 +167,7 @@ function traceElements(
   snapshots: SimElementState[][]
   hash: string
 } {
-  expect(s.spec.version).toBe(8)
+  expect(s.spec.version).toBe(9)
   const world = new PhysicsWorld(s.spec)
   const ticks: Tick[] = []
   const snapshots: SimElementState[][] = []
@@ -190,7 +197,7 @@ function traceHive(s: Scenario): {
   hives: SimHiveState[][]
   hash: string
 } {
-  expect(s.spec.version).toBe(8)
+  expect(s.spec.version).toBe(9)
   const world = new PhysicsWorld(s.spec, s.options)
   const ticks: Tick[] = []
   const snapshots: SimElementState[][] = []
@@ -1016,7 +1023,7 @@ type MatchTrace = {
 // 열째의 틱 출력에 정지 대기·로봇에 닿은 공 수·두 관측기(TeleOp·Autonomous, 모두 START t = 0, 빨강)의 시계·점수·사건을 더한다.
 // 마지막에 Autonomous는 마지막 틱에 stop(30 s 전이라 LEAVE·PARK가 그때 확정)하고 둘 다 finish한다
 function traceMatch(s: Scenario): MatchTrace {
-  expect(s.spec.version).toBe(8)
+  expect(s.spec.version).toBe(9)
   const field = resolveSeason('biobuzz')
   const world = new PhysicsWorld(s.spec, s.options)
   const teleop = new MatchObserver(field, s.spec, {
@@ -1092,13 +1099,86 @@ function traceMatch(s: Scenario): MatchTrace {
   return { world: ticks, hives, teleop, auto, teleopEvents, autoEvents, rest, touching, hash }
 }
 
+// (13) 6d-2 사람 선수의 NECTAR 투입: 묶음 셋에 humanPlayer를 더하고, 빨강 HIVE의 위로 향한 CELL에 3N+3P를 던져 한 번 넘어가게 한다(약
+// 2.6 s). 경기 시계는 START가 −57 s라 3 s에 TELEOP 남은 60초가 된다. 지연 0.5초라 넘어간 뒤 빨강 하나를 요청하지만 LOADING ZONE에
+// 로봇이 서 있어 기다리고, 로봇이 4 s에 떠나면 두 얼라이언스가 나머지를 하나씩 넣는다. 목록 끝에 더한 빨강 NECTAR 하나는 곧바로
+// 벽을 넘어 나갔다가 다시 들어와, 빨강 구역의 다섯 자리가 먼저 차고 마지막 빨강은 기다린다. 틱 간격은 고르지 않다
+function humanEntry(): Scenario {
+  const field = resolveSeason('biobuzz')
+  const start = { x: -0.9, y: -field.perimeter.innerHalf + HALF + 0.005, yaw: Math.PI / 2 }
+  const base = robotSpec({ start }, { field: { season: 'biobuzz', hiveTipped: [false, false] } })
+  const chassis: SimCollider = {
+    kind: 'box',
+    center: { x: 0, y: 0, z: 0.1 },
+    rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    half: { x: HALF, y: HALF, z: 0.1 },
+    friction: 0.4
+  }
+  const spec: WorldSpec = {
+    ...base,
+    robot: { ...base.robot, start, colliders: [chassis] },
+    elements: { groups: ['garden', 'flower', 'hiveCell', 'humanPlayer'], preloads: [] }
+  }
+  const initial = [
+    ...elementSpawns(field, spec.elements, start, restBodyFrames([]), spec.field.hiveTipped),
+    ...loadStates(field, { nectar: 3, pollen: 3 }, { toss: true }).slice(3),
+    ball(
+      'nectarRed',
+      { x: 0.2, y: -1.6, z: 0.25 },
+      { velocity: { x: 0, y: -3, z: 2.5 }, asleep: false }
+    )
+  ]
+  const out = (k: number): Outputs => {
+    const t = (k * TICK) / 1e9
+    return outputs(t >= 4 && t < 5 ? mecanum(0.4, 0, 0) : mecanum(0, 0, 0))
+  }
+  return { spec, options: { elements: { initial } }, ticks: 1600, time: uneven, out }
+}
+
+// 열째의 틱 출력에 그 틱에 사람 선수가 요청한 공 번호를 더한다(세션처럼 요청은 다음 틱 경계에 이루어진다)
+function traceHuman(s: Scenario): {
+  ticks: Tick[]
+  snapshots: SimElementState[][]
+  requests: number[][]
+  hash: string
+} {
+  expect(s.spec.version).toBe(9)
+  const world = new PhysicsWorld(s.spec, s.options)
+  const player = new HumanPlayer(resolveSeason('biobuzz'), { flavor: 'teleop', delaySeconds: 0.5 })
+  const ticks: Tick[] = []
+  const snapshots: SimElementState[][] = []
+  const requests: number[][] = []
+  const rows: unknown[] = []
+  for (let k = 0; k < s.ticks; k++) {
+    const t = s.time(k)
+    const input = world.step(t, s.out(k))
+    const tick: Tick = {
+      k,
+      input,
+      pose: world.pose(),
+      loads: world.supportLoads(),
+      notices: world.drainNotices()
+    }
+    const entries = player.plan(t, -57e9, world.matchView())
+    world.setHumanEntries(entries)
+    ticks.push(tick)
+    snapshots.push(world.elementSnapshot() ?? [])
+    requests.push(entries)
+    rows.push([k, input, tick.pose, tick.loads, tick.notices, snapshots[k], world.hiveSnapshot()])
+  }
+  expect(ticks.some((t) => t.notices.some((n) => n.code === 'worldError'))).toBe(false)
+  const text = JSON.stringify([rows, requests])
+  expect(text).not.toContain('null')
+  return { ticks, snapshots, requests, hash: createHash('sha256').update(text).digest('hex') }
+}
+
 // 시나리오가 덮으려는 것을 실제로 지나가는지(해시만으로는 시나리오가 아무 일도 하지 않아도 통과한다)
 const seen = (ticks: Tick[], device: string, key: string, value: unknown): boolean =>
   ticks.some((t) => t.input[device]?.[key] === value)
 const notified = (ticks: Tick[], code: string): boolean =>
   ticks.some((t) => t.notices.some((n) => n.code === code))
 
-describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감, 열한째는 6c 센서가 보는 공, 열두째는 6d-1 경기 관측기)", () => {
+describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째는 4ab BIOBUZZ, 여섯째는 4c 센서, 일곱째는 4d 웹캠, 여덟째는 5 메커니즘 충돌, 아홉째는 6a 경기 요소, 열째는 6b HIVE 넘어감, 열한째는 6c 센서가 보는 공, 열두째는 6d-1 경기 관측기, 열셋째는 6d-2 사람 선수 투입)", () => {
   it('메카넘 + Pinpoint + 리프트', () => {
     const { ticks, hash } = trace(mecanumLift())
     const last = ticks[ticks.length - 1].pose
@@ -1473,4 +1553,30 @@ describe("시뮬레이터 기준 해시('none' 넷은 4단계 전 v3, 다섯째�
     expect(ticks.every((t) => t.pose.joints === undefined)).toBe(true)
     expect(hash).toBe('6e4336337367b6cc2ec80aa3faf4d0b4b24242de8d009ca8ae1acbec2649e97a')
   })
+
+  it('6d-2 사람 선수의 NECTAR 투입(같은 프로세스에서 두 번 바이트가 같다)', () => {
+    const first = traceHuman(humanEntry())
+    const { ticks, snapshots, requests, hash } = traceHuman(humanEntry())
+    expect(hash).toBe(first.hash)
+    const notices = ticks.flatMap((t) => t.notices.map((n) => ({ k: t.k, ...n })))
+    const of = (code: string): typeof notices => notices.filter((n) => n.code === code)
+    expect(of('hiveTip').map((n) => n.params)).toEqual([{ hive: 'red' }])
+    // 로봇이 LOADING ZONE에 서 있는 동안 요청은 있지만 놓지 못한다(막힘 안내), 떠난 뒤 빨강이 들어온다
+    const reds = of('humanPlayerEntry').filter((n) => n.params.alliance === 'red')
+    const blues = of('humanPlayerEntry').filter((n) => n.params.alliance === 'blue')
+    expect(of('humanPlayerBlocked').some((n) => n.params.alliance === 'red')).toBe(true)
+    expect(requests.findIndex((r) => r.length > 0)).toBeLessThan(700)
+    expect(reds[0].k * TICK).toBeGreaterThan(4e9)
+    expect(blues[0].k * TICK).toBeGreaterThan(3.4e9)
+    expect(blues[0].k).toBeLessThan(reds[0].k)
+    expect(blues.map((n) => n.params.entered)).toEqual(['1', '2', '3', '4', '5'])
+    // 벽을 넘어 나갔던 NECTAR도 돌아와 빨강 구역의 다섯 자리가 차고, 빨강 다섯째는 자리가 빌 때까지 기다린다
+    expect(reds.map((n) => n.params.entered)).toEqual(['1', '2', '3', '4'])
+    expect(of('elementOutOfField').map((n) => n.params)).toEqual([{ kind: 'nectarRed' }])
+    expect(of('elementReentered').map((n) => n.params)).toEqual([{ kind: 'nectarRed' }])
+    expect(snapshots[0].filter((s) => s.out)).toHaveLength(10)
+    expect(snapshots[snapshots.length - 1].filter((s) => s.out)).toHaveLength(1)
+    expect(requests[requests.length - 1]).toHaveLength(1)
+    expect(hash).toBe('35e63fd82a7b313b7c87ad1078e195cabe17709fd0773ec052239fa484935275')
+  }, 60_000)
 })

@@ -1,20 +1,24 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { placementActive, type FieldSpec } from '../../../../shared/sim/seasons/fieldSpec'
+import { MAX_HUMAN_PLAYER_DELAY } from '../../../../shared/sim/match/humanPlayer'
+import {
+  humanPlayerCount,
+  placementActive,
+  type FieldSpec
+} from '../../../../shared/sim/seasons/fieldSpec'
+import { clampHumanPlayerDelay } from '../../play/playSettings'
 import { usePlayStore } from '../../play/playStore'
 import { RUN_ELEMENT_GROUPS } from '../../play/worldElements'
 import type { SceneObjects } from '../../scene/model'
 import { useSceneStore } from '../../scene/sceneStore'
+import NumberField from '../NumberField'
 import { preloadSourceText, robotPreloadSource } from '../preload/preloadCardModel'
 import { documentSeasonId, hiveTippedOf, lockedRunField, runLocksField } from './fieldDisplay'
 
 // Field 인스펙터 '경기 요소' 구역(6a, spec-6a §4; 6b spec-6b §8): 개인 실행 설정 gameElements(환경 설정 › 시뮬레이션과 같은 값,
 // 다음 INIT부터), 보이는 시즌의 배치 묶음별 공 수(실행에 생기는 묶음은 수: HIVE CELL은 보이는 HIVE 시작 상태로 생기는 것만 센다.
-// 아직 없는 묶음은 어느 단계에서 생기는지), 실행 중이면 그 실행의 공 수, 로봇마다 프리로드 출처(문서 시즌, 세계 설명 빌더와 같은
+// 사람 선수가 든 NECTAR는 필드 밖에서 기다리는 수), 사람 선수 투입 켜기·지연(6d-2, 개인 실행 설정), 실행 중이면 그 실행이 시작할 때 필드에 있던 공 수, 로봇마다 프리로드 출처(문서 시즌, 세계 설명 빌더와 같은
 // 규칙). 시즌에 경기 요소가 없으면 그 사실만 보인다.
-
-// 아직 없는 배치 묶음과 생기는 단계(plan: 6d 사람 선수)
-const DEFERRED_GROUPS = [{ key: 'humanPlayer', stage: '6d' }] as const
 
 // 최상위 로봇(문서 순서)
 function topRobots(objects: SceneObjects): { id: string; name: string }[] {
@@ -31,10 +35,14 @@ function FieldElementsSection({ spec }: { spec: FieldSpec }): React.JSX.Element 
   // 보이는 HIVE 시작 상태: 실행이 잠갔으면 실행의 것, 아니면 개인 실행 설정(HIVE CELL 공 수가 따른다)
   const hiveState = usePlayStore((state) => state.settings.hiveState)
   const lockedField = usePlayStore((state) => lockedRunField(state.run))
+  const humanPlayer = usePlayStore((state) => state.settings.humanPlayer)
+  const humanPlayerDelay = usePlayStore((state) => state.settings.humanPlayerDelay)
   const updateSettings = usePlayStore((state) => state.updateSettings)
   const locked = usePlayStore((state) => runLocksField(state.run))
   const runCount = usePlayStore((state) =>
-    runLocksField(state.run) ? (state.run.elements?.kinds.length ?? 0) : 0
+    runLocksField(state.run)
+      ? (state.run.elements?.spawns.filter((ball) => !ball.out).length ?? 0)
+      : 0
   )
   const lines = useMemo(
     () =>
@@ -84,14 +92,47 @@ function FieldElementsSection({ spec }: { spec: FieldSpec }): React.JSX.Element 
               </output>
             </div>
           ))}
-          {DEFERRED_GROUPS.map(({ key, stage }) => (
-            <div key={key} className="field-row is-disabled" data-field-elements-group={key}>
-              <span className="field-row-label">{t(`field.inspector.elements.groups.${key}`)}</span>
-              <output className="field-inspector-value">
-                {t('field.inspector.elements.deferred', { stage })}
-              </output>
-            </div>
-          ))}
+          {elements.humanPlayer && (
+            <>
+              <div className="field-row" data-field-elements-group="humanPlayer">
+                <span className="field-row-label">
+                  {t('field.inspector.elements.groups.humanPlayer')}
+                </span>
+                <output className="field-inspector-value">
+                  {t('field.inspector.elements.count', {
+                    count: humanPlayer ? humanPlayerCount(elements) : 0
+                  })}
+                </output>
+              </div>
+              <label className="field-check" title={t('preferences.simulation.humanPlayerHint')}>
+                <input
+                  type="checkbox"
+                  data-field-elements="humanPlayer"
+                  checked={humanPlayer}
+                  disabled={!gameElements}
+                  onChange={(event) => updateSettings({ humanPlayer: event.target.checked })}
+                />
+                {t('preferences.simulation.humanPlayer')}
+              </label>
+              <div className="field-row" data-field-elements="humanPlayerDelay">
+                <span className="field-row-label">
+                  {t('field.inspector.elements.humanPlayerDelay')}
+                </span>
+                <NumberField
+                  ariaLabel={t('field.inspector.elements.humanPlayerDelay')}
+                  value={humanPlayerDelay}
+                  digits={1}
+                  disabled={!gameElements || !humanPlayer}
+                  title={t('preferences.simulation.humanPlayerDelayHint', {
+                    max: MAX_HUMAN_PLAYER_DELAY
+                  })}
+                  onCommit={(seconds) =>
+                    updateSettings({ humanPlayerDelay: clampHumanPlayerDelay(seconds) })
+                  }
+                />
+              </div>
+            </>
+          )}
           {!gameElements && (
             <p className="inspector-note" data-field-elements="off">
               {t('field.inspector.elements.off')}

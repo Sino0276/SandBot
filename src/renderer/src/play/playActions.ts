@@ -454,7 +454,8 @@ async function runInit(): Promise<void> {
   const runField = runFieldOf(
     useSceneStore.getState().field,
     play.settings.hiveState,
-    play.settings.gameElements
+    play.settings.gameElements,
+    play.settings.humanPlayer
   )
   const world = config ? worldFor(config.robotId, play.settings, runField) : null
   // 경기 관측기 설정(6d-1): 로봇이 있는 세계 설명이 있고 그 실행의 시즌에 득점표가 있을 때만 보낸다(아니면 키가 없다)
@@ -462,6 +463,10 @@ async function runInit(): Promise<void> {
     hasWorld: !!world?.spec,
     seasonHasScoring: seasonHasScoring(runField.season)
   })
+  // 사람 선수(6d-2): 세계 설명에 그 공이 있을 때만 보낸다(아니면 키가 없다)
+  const humanPlayer = world?.spec?.elements?.groups.includes('humanPlayer')
+    ? { delaySeconds: play.settings.humanPlayerDelay }
+    : null
   const runId = newRunId()
   if (play.consolePrefs.clearOnPlay) play.clearConsole()
   // 이전 실행의 잔상·Dashboard 오버레이·설정은 다음 INIT에 지운다(Unity처럼 로봇은 편집 위치에서 다시 시작한다)
@@ -550,6 +555,7 @@ async function runInit(): Promise<void> {
       settings: runSettings(play.settings),
       // 경기 관측기(6d-1): 점수를 셀 수 없는 실행은 키를 보내지 않는다(예전 요청과 같다)
       ...(match ? { match } : {}),
+      ...(humanPlayer ? { humanPlayer } : {}),
       world: world?.spec ?? null
     })
   } catch (error) {

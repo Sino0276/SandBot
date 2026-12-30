@@ -184,6 +184,10 @@ export type PlayMatchOptions = {
   stopTeleopAtEnd: boolean
 }
 
+// 사람 선수의 NECTAR 투입(6d-2) 설정. 렌더러의 개인 실행 설정에서 온다. 없으면 투입하지 않는다.
+// delaySeconds: 공 하나를 넣는 데 걸리는 시간(초, 0–MAX_HUMAN_PLAYER_DELAY)
+export type PlayHumanPlayerOptions = { delaySeconds: number }
+
 export type PlayInitRequest = {
   // 렌더러가 정하는 실행 id. 이벤트를 이 실행의 것인지 가리는 데 쓴다.
   runId: string
@@ -198,6 +202,8 @@ export type PlayInitRequest = {
   settings: PlaySettings
   // 경기 관측기 설정(6d-1). 없으면 점수를 세지 않는다(예전 요청과 같다)
   match?: PlayMatchOptions
+  // 사람 선수의 NECTAR 투입(6d-2). 세계 설명에 묶음 humanPlayer가 있을 때만 뜻이 있다. 없으면 투입하지 않는다
+  humanPlayer?: PlayHumanPlayerOptions
   // 시뮬레이터의 세계(src/shared/sim/worldSpec.ts). 로봇이 없으면 null(센서는 사이드카 기본값).
   world: WorldSpec | null
 }
@@ -424,6 +430,9 @@ export type PlayEvent =
 // - hiveTip(6b): HIVE가 넘어갔다(다른 안정 자세에 닿아 그쪽 댐퍼가 닿기 시작함, CM 10.5.1). params.hive: 'red'·'blue'. Console
 //   안내(info, 경고 아님). 같은 params는 실행마다 한 번이라 HIVE마다 한 줄이고, 횟수는 gameState hiveTips(실행 중)와 HIVE
 //   상태 tips(끝, 6d)
+// - humanPlayerEntry(6d-2): 사람 선수가 든 NECTAR 하나를 자기 LOADING ZONE에 넣었다. params.alliance: 'red'·'blue',
+//   entered: 몇 번째, left: 아직 든 수. 안내(info). 나갔다 돌아온 NECTAR는 elementReentered다
+// - humanPlayerBlocked(6d-2): 넣을 때가 됐지만 LOADING ZONE 자리가 막혀 기다린다. params.alliance
 export type SimNoticeCode =
   | 'sharedEncoderMode'
   | 'worldError'
@@ -438,6 +447,8 @@ export type SimNoticeCode =
   | 'elementCouplingLimit'
   | 'elementIslandLarge'
   | 'hiveTip'
+  | 'humanPlayerEntry'
+  | 'humanPlayerBlocked'
   | SidecarNoticeCode
 
 export type { GamepadState }

@@ -69,6 +69,39 @@ describe('SimulationPreferences 처리기', () => {
     }
   })
 
+  it('6d-2: 사람 선수 확인란과 지연 칸: 지연은 0–30초로 자르고, 공을 끄거나 투입을 끄면 지연 칸이 막힌다', () => {
+    const delayField = (): Element =>
+      elements(SimulationPreferences()).find(
+        (e) => e.props.ariaLabel === 'preferences.simulation.humanPlayerDelay'
+      )!
+    state.settings = { ...DEFAULT_PLAY_SETTINGS }
+    state.updateSettings.mockClear()
+    const label = labelWith(SimulationPreferences(), 'preferences.simulation.humanPlayer')!
+    expect(label.props.title).toBe('preferences.simulation.humanPlayerHint')
+    expect(label.props.className).toBe('preferences-check')
+    const input = elements(label.props.children as ReactNode).find((e) => e.type === 'input')!
+    expect(input.props.checked).toBe(true)
+    ;(input.props.onChange as (event: unknown) => void)({ target: { checked: false } })
+    expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ humanPlayer: false })
+    expect(delayField().props).toMatchObject({ value: 3, disabled: false })
+    for (const [typed, saved] of [
+      [5, 5],
+      [-1, 0],
+      [99, 30]
+    ]) {
+      state.updateSettings.mockClear()
+      ;(delayField().props.onCommit as (seconds: number) => void)(typed)
+      expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({ humanPlayerDelay: saved })
+    }
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, humanPlayer: false }
+    expect(delayField().props.disabled).toBe(true)
+    state.settings = { ...DEFAULT_PLAY_SETTINGS, gameElements: false }
+    expect(delayField().props.disabled).toBe(true)
+    expect(
+      labelWith(SimulationPreferences(), 'preferences.simulation.humanPlayer')!.props.className
+    ).toBe('preferences-check is-inactive')
+  })
+
   it('6d-1: 점수·경기 시계와 TeleOp 자동 정지 체크가 각자의 설정 키만 바꾸고 도움말이 있다', () => {
     for (const [key, text] of [
       ['matchScore', 'preferences.simulation.matchScore'],

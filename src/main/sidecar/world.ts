@@ -25,6 +25,8 @@ export interface SimWorld {
   // 정지 대기(6d-1): 모든 공이 잠들거나 필드 밖이고 HIVE가 쉬고 로봇이 거의 멈췄는지. 있는 세계만 호스트가 STOP 뒤
   // 최대 N초 더 돌려 경기 끝 점수를 "모두 멈춘" 때에 판정한다(없으면 지금처럼 한 틱)
   atRest?(): boolean
+  // 사람 선수(6d-2)가 다음 틱 경계에 넣을 공 번호들(부를 때마다 앞의 요청을 바꾼다, 빈 목록이면 넣지 않는다)
+  setHumanEntries?(indices: readonly number[]): void
 }
 
 export const EMPTY_WORLD: SimWorld = {

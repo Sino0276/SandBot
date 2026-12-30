@@ -106,8 +106,11 @@ export type PreloadOutcome = 'pushedOut' | 'embedded' | 'squeezed'
 // 자리 하나의 편집 자세 겹침: 대상 이름(Console·카드에 하나)과 결과
 export type PreloadOverlap = { target: string; outcome: PreloadOutcome }
 
-// 실행에 생기는 배치 묶음(GARDEN 6a, FLOWER·CELL 6b. 사람 선수는 6d)
-export const RUN_ELEMENT_GROUPS: readonly SimElementGroup[] = ELEMENT_GROUPS
+// 필드에 놓인 채 시작하는 배치 묶음(GARDEN 6a, FLOWER·CELL 6b). 편집 중 씬 뷰와 센서 층이 그리는 것이다. 사람 선수의 NECTAR
+// (humanPlayer, 6d-2)는 필드 밖에서 기다리므로 여기에 없고, 실행의 설정이 켰을 때만 세계 설명에 더한다(withElements)
+export const RUN_ELEMENT_GROUPS: readonly SimElementGroup[] = ELEMENT_GROUPS.filter(
+  (group) => group !== 'humanPlayer'
+)
 // 자동 프리로드 자리가 피할 배치 묶음: HIVE CELL 공은 바닥 근처에 오지 않아 뺀다(spec-6b §5: 그래서 robotPreloads 기억이 HIVE
 // 시작 상태에 기대지 않는다)
 export const AUTO_PRELOAD_GROUPS: readonly SimElementGroup[] = RUN_ELEMENT_GROUPS.filter(
@@ -631,7 +634,16 @@ export function withElements(
   if (preloads.source === 'noRoom') warnings.push({ key: 'worldPreloadNoRoom', params: {} })
   const next: WorldSpec = {
     ...spec,
-    elements: { groups: [...RUN_ELEMENT_GROUPS], preloads: preloadSpecs(preloads) }
+    elements: {
+      groups: [
+        ...RUN_ELEMENT_GROUPS,
+        // 사람 선수(6d-2): 실행의 설정이 켰고 시즌에 사람 선수가 든 공이 있을 때만
+        ...(field.humanPlayer === true && fieldSpec.elements.humanPlayer
+          ? (['humanPlayer'] as const)
+          : [])
+      ],
+      preloads: preloadSpecs(preloads)
+    }
   }
   // 메인과 같은 검사(자리는 이미 한도 안이라 거절되지 않는다. 거절되면 경기 요소 없이 실행한다)
   const checked = parseWorldSpec(next)

@@ -538,6 +538,12 @@ export class PhysicsWorld {
     return view
   }
 
+  // 사람 선수(6d-2)가 다음 틱 경계에 넣을 공 번호들(ElementWorld.setHumanEntries, 부를 때마다 앞의 요청을 바꾼다). 언제 넣을지는
+  // 월드 밖의 match/humanPlayer.ts가 정한다. 경기 요소가 없으면 아무것도 하지 않는다
+  setHumanEntries(indices: readonly number[]): void {
+    this.elements?.setHumanEntries(indices)
+  }
+
   // 정지 대기(6d-1 spec §2): 모든 공이 쉬고(잠듦·필드 밖·0.5 s 느림) 움직이는 HIVE가 쉬고, 로봇 평면 속력·요 속도·관절 속도가 문턱 아래인지
   // [가정: "멈춤"의 수치 정의가 없다(Q&A 54 미답). 문턱은 공 잠들기(5 mm/s)와 같은 자릿수]. 공·HIVE가 없는 세계는 로봇만 본다.
   // 어떤 상태도 바꾸지 않는다

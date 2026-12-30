@@ -707,6 +707,20 @@ describe('경기 요소 안내(6a)', () => {
     expect(apply(data(), tip('green')).entries[0]).toMatchObject({ key: 'sim.hiveTip.red' })
   })
 
+  it('사람 선수의 투입·자리 막힘(6d-2)은 info 줄이고 params.alliance로 문구를 고른다', () => {
+    for (const code of ['humanPlayerEntry', 'humanPlayerBlocked'] as const)
+      for (const alliance of ['red', 'blue'] as const) {
+        const params = { alliance, entered: '1', left: '4' }
+        const event: PlayEvent = { type: 'simNotice', runId: 'r1', tNanos: 1, code, params }
+        expect(apply(data(), event).entries[0]).toMatchObject({
+          type: 'notice',
+          key: `sim.${code}.${alliance}`,
+          params,
+          level: 'info'
+        })
+      }
+  })
+
   it('경기 요소 없이 실행한 것(run.elements null)은 gameState를 받지 않는다', () => {
     const state = data()
     expect(
